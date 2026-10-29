@@ -1,0 +1,62 @@
+#!/bin/sh
+# Mac-side build and measurement for VeneraCat Core. Run from the repository
+# root on macOS with Xcode. Prints a machine-readable summary at the end.
+#
+#   ./scripts/mac-verify.sh
+#
+# It does not install anything outside $(go env GOPATH)/bin and the build/
+# directory, and does not need network access except for `go install` of
+# gomobile/gobind and Go module downloads.
+set -eu
+cd "$(dirname "$0")/.."
+
+say() { printf '== %s\n' "$*"; }
+result() { printf 'RESULT %s=%s\n' "$1" "$2"; }
+
+say "toolchain"
+go version
+xcodebuild -version | head -1
+
+say "go checks"
+test -z "$(gofmt -l .)" && result gofmt ok || { gofmt -l .; result gofmt FAIL; }
+go vet ./... && result vet ok || result vet FAIL
+go test -race -count=1 ./... && result test ok || result test FAIL
+
+say "gomobile"
+export PATH="$PATH:$(go env GOPATH)/bin"
+if ! command -v gomobile >/dev/null; then
+	go install golang.org/x/mobile/cmd/gomobile@latest
+	go install golang.org/x/mobile/cmd/gobind@latest
+fi
+gomobile init
+
+say "bind"
+rm -rf build/VeneraCatCore.xcframework
+start=$(date +%s)
+if gomobile bind -trimpath -ldflags="-s -w" -target=ios,iossimulator,macos -iosversion=16 \
+	-o build/VeneraCatCore.xcframework ./mobile; then
+	result bind ok
+else
+	result bind FAIL
+	exit 1
+fi
+result bind_seconds $(( $(date +%s) - start ))
+
+say "sizes"
+result xcframework_total "$(du -sh build/VeneraCatCore.xcframework | cut -f1)"
+for slice in build/VeneraCatCore.xcframework/*/; do
+	name=$(basename "$slice")
+	bin=$(find "$slice" -type f -name VeneraCatCore -perm -u+x 2>/dev/null | head -1)
+	[ -z "$bin" ] && bin=$(find "$slice" -type f -name VeneraCatCore | head -1)
+	[ -n "$bin" ] || continue
+	result "slice_$name" "$(du -h "$bin" | cut -f1) $(lipo -archs "$bin" 2>/dev/null)"
+done
+# Stripped device binary size is what the app download grows by (before App
+# Store thinning and compression).
+dev=$(find build/VeneraCatCore.xcframework/ios-arm64 -type f -name VeneraCatCore | head -1)
+if [ -n "$dev" ]; then
+	cp "$dev" build/device.bin && strip -x build/device.bin 2>/dev/null || true
+	result device_binary_stripped "$(du -h build/device.bin | cut -f1)"
+	result device_binary_gzip "$(gzip -9c build/device.bin | wc -c | awk '{printf "%.1fM", $1/1048576}')"
+fi
+say "done"
