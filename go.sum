@@ -1,3 +1,5 @@
+github.com/MoeForge/moejs v0.1.0-alpha.11.0.20261028053351-0a0ed36ae7db h1:dxaAr97DGYAcgRsDqqejN2+TJO3Rt9ntAQEb7MakjC4=
+github.com/MoeForge/moejs v0.1.0-alpha.11.0.20261028053351-0a0ed36ae7db/go.mod h1:YG2Y3bZuThN7hkSBext9MHPUPSrAIdpiE+6v+QO+LX0=
 github.com/andybalholm/cascadia v1.3.5 h1:RLjq12WJy58dN6eCIQrz0bAGZkztHWsEPFxP53Y7Ms8=
 github.com/andybalholm/cascadia v1.3.5/go.mod h1:BLRmbRjpEtNKieZOCCvYj4RqN+KRA41GBe/5O+G93kM=
 github.com/antchfx/htmlquery v1.3.7 h1:KCUklE1EO/xm6iS3CWx6iatFlcnENBk4I4UYa2pBmLU=
