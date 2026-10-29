@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/laincat/veneracat-core/comic/hostapi"
 	"github.com/laincat/veneracat-core/comic/html"
 	"github.com/laincat/veneracat-core/comic/image"
 	"github.com/laincat/veneracat-core/host"
@@ -36,10 +37,13 @@ type Services struct {
 	Log     func(level, title, content string)
 	HTML    *html.Store
 	Image   *image.Store
-	// Transport and Verifier are used by the asynchronous http method. They
-	// are optional for the synchronous core.
+	// Transport and Verifier serve the http method. When Verifier is set the
+	// runtime wraps Transport with Cloudflare handling.
 	Transport host.Transport
 	Verifier  host.Verifier
+	Cookies   hostapi.CookieStore
+	UI        UIHandler
+	Clipboard Clipboard
 }
 
 // Options tune the engine.

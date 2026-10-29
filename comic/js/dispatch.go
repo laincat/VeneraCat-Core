@@ -55,8 +55,18 @@ func (r *Runtime) sendMessage(realm *moejs.Realm, _ moejs.Value, args []moejs.Va
 		return moejs.String(r.svc.Env.Locale), nil
 	case "getPlatform":
 		return moejs.String(r.svc.Env.Platform), nil
-	case "delay", "http", "cookie", "compute", "UI", "setClipboard", "getClipboard":
-		return moejs.Undefined(), fmt.Errorf("not implemented yet: %s", method)
+	case "delay":
+		return r.delay(msg)
+	case "http":
+		return r.http(realm, msg)
+	case "cookie":
+		return r.cookie(realm, msg)
+	case "compute":
+		return r.compute(msg)
+	case "UI":
+		return r.ui(realm, msg)
+	case "setClipboard", "getClipboard":
+		return r.clipboard(method, msg)
 	}
 	return moejs.Undefined(), fmt.Errorf("No JavaScript message handler provided for method: %s", method)
 }

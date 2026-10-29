@@ -17,8 +17,10 @@ import (
 
 	"github.com/MoeForge/moejs"
 	"github.com/MoeForge/moejs/eventloop"
+	"github.com/laincat/veneracat-core/challenge"
 	"github.com/laincat/veneracat-core/comic/html"
 	"github.com/laincat/veneracat-core/comic/image"
+	"github.com/laincat/veneracat-core/host"
 )
 
 //go:embed init.js
@@ -33,6 +35,17 @@ type Runtime struct {
 	svc  Services
 	rt   *moejs.Runtime
 	loop *eventloop.Loop
+
+	// ctx ends at Close and cancels in-flight host work.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// transport is svc.Transport, wrapped for Cloudflare when a verifier is set.
+	transport host.Transport
+	// activeKey is the source whose call is running. It is read and written
+	// on the loop only.
+	activeKey string
+	// sources records loaded source keys (guarded by mu).
+	sources map[string]Meta
 
 	mu     sync.Mutex // serialises Eval and guards closed
 	closed bool
@@ -50,7 +63,15 @@ func New(opts Options, svc Services) (*Runtime, error) {
 	if svc.Log == nil {
 		svc.Log = func(string, string, string) {}
 	}
-	r := &Runtime{opts: opts, svc: svc}
+	r := &Runtime{opts: opts, svc: svc, sources: map[string]Meta{}}
+	r.ctx, r.cancel = context.WithCancel(context.Background())
+	// Challenge handling is always on: without a verifier the wrapper still
+	// recognises Cloudflare pages and reports them as ErrChallengeRequired,
+	// which scripts see as "CloudflareException: <url>".
+	r.transport = svc.Transport
+	if svc.Transport != nil {
+		r.transport = challenge.NewTransport(svc.Transport, svc.Verifier)
+	}
 	r.rt = moejs.NewRuntime(moejs.Options{MemoryLimit: opts.MemoryLimit})
 	loop, err := eventloop.New(r.rt, eventloop.Options{
 		// A script error in a timer callback must not stop the loop.
@@ -241,6 +262,7 @@ func (r *Runtime) Close() error {
 		return nil
 	}
 	r.closed = true
+	r.cancel()
 	r.loop.Terminate()
 	return nil
 }
