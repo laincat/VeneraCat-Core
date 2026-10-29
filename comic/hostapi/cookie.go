@@ -3,6 +3,7 @@ package hostapi
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -126,10 +127,20 @@ func cookieFromMap(m map[string]any, urlHost string) (*http.Cookie, error) {
 }
 
 // domainMatches reports whether a cookie domain attribute may be set from a
-// page on host (RFC 6265 section 5.1.3, ignoring a leading dot).
+// page on host (RFC 6265 section 5.1.3, ignoring a leading dot). An IP
+// address host only matches itself.
 func domainMatches(host, domain string) bool {
 	d := strings.TrimPrefix(domain, ".")
-	return d != "" && (host == d || strings.HasSuffix(host, "."+d))
+	if d == "" {
+		return false
+	}
+	if host == d {
+		return true
+	}
+	if net.ParseIP(strings.Trim(host, "[]")) != nil {
+		return false
+	}
+	return strings.HasSuffix(host, "."+d)
 }
 
 func cookieToMap(c *http.Cookie, urlHost string) map[string]any {

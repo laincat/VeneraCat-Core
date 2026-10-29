@@ -327,3 +327,20 @@ func TestOldSchemaWithoutOptionalTables(t *testing.T) {
 		t.Fatalf("history = %+v", c.History)
 	}
 }
+
+func TestDecompressedSizeIsCounted(t *testing.T) {
+	// Open checks the sizes the central directory declares; Read must also
+	// count the bytes the decompressor actually produces, because those
+	// headers can lie. Lowering the limit after Open stands in for a lying
+	// header: two 600 KiB sources must exceed a 1 MiB total.
+	big := strings.Repeat("x", 600<<10)
+	b := zipOf(t, [2]string{"comic_source/a.js", big}, [2]string{"comic_source/b.js", big})
+	a, err := Open(bytes.NewReader(b), int64(len(b)), Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.limits.MaxTotalBytes = 1 << 20
+	if _, err := a.Read(context.Background(), Options{TempDir: t.TempDir()}); !errors.Is(err, ErrInvalidArchive) {
+		t.Fatalf("expanded size not enforced: %v", err)
+	}
+}

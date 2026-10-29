@@ -4,7 +4,8 @@
 //
 // The registry keeps metadata and script text in memory; persistence is the
 // client's job (it stores Record values and calls Restore at start-up).
-// Nothing a plugin contains runs before Install or Restore is called for it.
+// Nothing a plugin contains runs before Install, Replace, SetEnabled(true) or
+// Restore of an enabled record.
 package plugin
 
 import (
@@ -15,6 +16,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/laincat/veneracat-core/comic/js"
 	"github.com/laincat/veneracat-core/host"
@@ -32,6 +34,8 @@ const (
 	TypeKazumi  Type = "kazumi-rule" // Kazumi rule JSON
 	TypeBuiltin Type = "builtin"     // provider compiled into Core
 )
+
+func (t Type) script() bool { return t == TypeComic || t == TypeVideoJS }
 
 // Record is what the client persists for an installed plugin.
 type Record struct {
@@ -63,6 +67,15 @@ var Builtins = []Builtin{
 		New: func(t host.Transport) video.Provider { return hongguo.New(t) }},
 }
 
+func builtin(key string) (Builtin, bool) {
+	for _, b := range Builtins {
+		if b.Key == key {
+			return b, true
+		}
+	}
+	return Builtin{}, false
+}
+
 // Errors.
 var (
 	ErrExists   = errors.New("plugin: key already installed")
@@ -70,14 +83,19 @@ var (
 	ErrDisabled = errors.New("plugin: disabled")
 	ErrWrongUse = errors.New("plugin: not this kind of plugin")
 	ErrChecksum = errors.New("plugin: content does not match its sha256")
+	ErrKey      = errors.New("plugin: the script declares a different key")
 )
 
-// Registry owns the installed plugins of one profile.
+// Registry owns the installed plugins of one profile. Operations on the
+// same registry are serialised: installs, updates and toggles run one at a
+// time, which keeps the engine state and the records consistent.
 type Registry struct {
 	js        *js.Runtime
 	transport host.Transport
 
-	mu      sync.Mutex
+	op sync.Mutex // serialises mutating operations
+
+	mu      sync.Mutex // guards records and video
 	records map[string]*Record
 	video   map[string]video.Provider
 }
@@ -89,35 +107,24 @@ func New(rt *js.Runtime, t host.Transport) *Registry {
 	return &Registry{js: rt, transport: t, records: map[string]*Record{}, video: map[string]video.Provider{}}
 }
 
-// Install validates and activates a plugin. wantSHA256, when not empty,
-// must match body. A key already in use is ErrExists; use Replace to update.
-func (r *Registry) Install(ctx context.Context, typ Type, body, origin, indexURL, wantSHA256 string) (*Record, error) {
-	return r.install(ctx, typ, body, origin, indexURL, wantSHA256, "")
-}
-
-// Replace installs a new version over an existing plugin with the same key.
-// The old version stays active if the new one fails to load.
-func (r *Registry) Replace(ctx context.Context, key string, typ Type, body, origin, indexURL, wantSHA256 string) (*Record, error) {
-	r.mu.Lock()
-	_, ok := r.records[key]
-	r.mu.Unlock()
-	if !ok {
-		return nil, ErrNotFound
-	}
-	return r.install(ctx, typ, body, origin, indexURL, wantSHA256, key)
-}
-
 func digest(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:])
 }
 
-func (r *Registry) install(ctx context.Context, typ Type, body, origin, indexURL, want, replace string) (*Record, error) {
-	sum := digest(body)
-	if want != "" && want != sum {
-		return nil, ErrChecksum
-	}
-	rec := &Record{Type: typ, Body: body, SHA256: sum, Origin: origin, IndexURL: indexURL, Enabled: true}
+// rollbackTimeout bounds restoring a previous version after a failed update.
+const rollbackTimeout = 30 * time.Second
+
+// activation is a loaded plugin not yet published in the registry.
+type activation struct {
+	key, name, version string
+	provider           video.Provider // nil for comic sources
+	loadedScript       bool           // the JS runtime holds key
+}
+
+// activate loads body without touching the registry maps. A JS script whose
+// type does not match typ is unloaded again.
+func (r *Registry) activate(ctx context.Context, typ Type, body string) (*activation, error) {
 	switch typ {
 	case TypeKazumi:
 		rule, err := kazumi.Parse([]byte(body))
@@ -126,145 +133,253 @@ func (r *Registry) install(ctx context.Context, typ Type, body, origin, indexURL
 		}
 		p := kazumi.New(rule, r.transport)
 		info := p.Info()
-		rec.Key, rec.Name, rec.Version = info.Key, info.Name, info.Version
-		if err := r.claim(rec.Key, replace); err != nil {
-			return nil, err
-		}
-		r.mu.Lock()
-		r.records[rec.Key], r.video[rec.Key] = rec, p
-		r.mu.Unlock()
-		return clone(rec), nil
+		return &activation{key: info.Key, name: info.Name, version: info.Version, provider: p}, nil
 	case TypeComic, TypeVideoJS:
 		if r.js == nil {
 			return nil, errors.New("plugin: no JavaScript runtime")
 		}
-		// Check the key before running anything, so a duplicate never
-		// executes; replacing unloads the old script only after the new one
-		// parsed its class line.
-		if _, err := js.ClassName(body); err != nil {
-			return nil, err
-		}
-		if replace != "" {
-			r.js.Unload(ctx, replace)
-		}
 		meta, err := r.js.LoadSource(ctx, body)
 		if err != nil {
-			if replace != "" {
-				// Bring the previous version back.
-				r.mu.Lock()
-				old := r.records[replace]
-				r.mu.Unlock()
-				if old != nil && old.Enabled {
-					_, _ = r.js.LoadSource(ctx, old.Body)
-				}
-			}
 			return nil, err
 		}
-		gotType := TypeComic
+		a := &activation{key: meta.Key, name: meta.Name, version: meta.Version, loadedScript: true}
+		got := TypeComic
 		if meta.Kind == js.KindVideo {
-			gotType = TypeVideoJS
+			got = TypeVideoJS
 		}
-		if gotType != typ || (replace != "" && meta.Key != replace) {
+		if got != typ {
 			r.js.Unload(ctx, meta.Key)
-			if replace != "" {
-				r.mu.Lock()
-				old := r.records[replace]
-				r.mu.Unlock()
-				if old != nil && old.Enabled {
-					_, _ = r.js.LoadSource(ctx, old.Body)
-				}
+			return nil, fmt.Errorf("%w: script is a %s plugin, not %s", ErrWrongUse, got, typ)
+		}
+		if got == TypeVideoJS {
+			vp, err := r.js.VideoProvider(meta.Key)
+			if err != nil {
+				r.js.Unload(ctx, meta.Key)
+				return nil, err
 			}
-			if gotType != typ {
-				return nil, fmt.Errorf("%w: script is a %s plugin, not %s", ErrWrongUse, gotType, typ)
-			}
-			return nil, fmt.Errorf("plugin: update for %s declares key %s", replace, meta.Key)
+			a.provider = vp
 		}
-		rec.Key, rec.Name, rec.Version = meta.Key, meta.Name, meta.Version
-		if err := r.claim(rec.Key, replace); err != nil {
-			r.js.Unload(ctx, meta.Key)
-			return nil, err
-		}
-		r.mu.Lock()
-		r.records[rec.Key] = rec
-		if gotType == TypeVideoJS {
-			vp, _ := r.js.VideoProvider(rec.Key)
-			r.video[rec.Key] = vp
-		}
-		r.mu.Unlock()
-		return clone(rec), nil
+		return a, nil
+	case TypeBuiltin:
+		return nil, fmt.Errorf("%w: use EnableBuiltin", ErrWrongUse)
 	}
 	return nil, fmt.Errorf("plugin: unknown type %q", typ)
 }
 
-// claim reserves key unless it belongs to another installed plugin.
-func (r *Registry) claim(key, replace string) error {
+// deactivate releases what activate loaded.
+func (r *Registry) deactivate(ctx context.Context, a *activation) {
+	if a != nil && a.loadedScript {
+		r.js.Unload(ctx, a.key)
+	}
+}
+
+func (r *Registry) taken(key string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.records[key]; ok && key != replace {
-		return fmt.Errorf("%w: %s", ErrExists, key)
+	_, ok := r.records[key]
+	return ok
+}
+
+// publish stores rec and its provider.
+func (r *Registry) publish(rec *Record, p video.Provider) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.records[rec.Key] = rec
+	if p != nil {
+		r.video[rec.Key] = p
+	} else {
+		delete(r.video, rec.Key)
 	}
-	return nil
+}
+
+// Install validates and activates a plugin. wantSHA256, when not empty,
+// must match body. A key already in use is ErrExists; use Replace to update.
+func (r *Registry) Install(ctx context.Context, typ Type, body, origin, indexURL, wantSHA256 string) (*Record, error) {
+	r.op.Lock()
+	defer r.op.Unlock()
+	return r.install(ctx, typ, body, origin, indexURL, wantSHA256)
+}
+
+func (r *Registry) install(ctx context.Context, typ Type, body, origin, indexURL, want string) (*Record, error) {
+	sum := digest(body)
+	if want != "" && want != sum {
+		return nil, ErrChecksum
+	}
+	// A JS script's key is only known after it ran its constructor in an
+	// isolated engine; LoadSource rejects keys the runtime already holds, and
+	// we reject keys held by Kazumi rules or built-ins below.
+	a, err := r.activate(ctx, typ, body)
+	if err != nil {
+		return nil, err
+	}
+	if r.taken(a.key) {
+		// LoadSource refuses keys the runtime already holds, so a collision
+		// here is with a Kazumi rule or built-in, and the freshly loaded
+		// script (if any) is ours to unload.
+		r.deactivate(ctx, a)
+		return nil, fmt.Errorf("%w: %s", ErrExists, a.key)
+	}
+	rec := &Record{Type: typ, Key: a.key, Name: a.name, Version: a.version, Body: body, SHA256: sum,
+		Origin: origin, IndexURL: indexURL, Enabled: true}
+	r.publish(rec, a.provider)
+	return clone(rec), nil
+}
+
+// Replace installs a new version over an existing plugin with the same key
+// and type. The previous version stays active if the new one fails, and a
+// disabled plugin stays disabled.
+func (r *Registry) Replace(ctx context.Context, key string, typ Type, body, origin, indexURL, wantSHA256 string) (*Record, error) {
+	r.op.Lock()
+	defer r.op.Unlock()
+	r.mu.Lock()
+	old, ok := r.records[key]
+	var prev Record
+	if ok {
+		prev = *old
+	}
+	r.mu.Unlock()
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if prev.Type != typ {
+		return nil, fmt.Errorf("%w: %s is a %s plugin", ErrWrongUse, key, prev.Type)
+	}
+	sum := digest(body)
+	if wantSHA256 != "" && wantSHA256 != sum {
+		return nil, ErrChecksum
+	}
+	next := Record{Type: typ, Key: key, Body: body, SHA256: sum, Origin: origin, IndexURL: indexURL, Enabled: prev.Enabled}
+	if !prev.Enabled {
+		// Validate without running anything: the new body is checked when the
+		// user enables the plugin. Kazumi rules can be parsed safely.
+		if typ == TypeKazumi {
+			a, err := r.activate(ctx, typ, body)
+			if err != nil {
+				return nil, err
+			}
+			if a.key != key {
+				return nil, fmt.Errorf("%w: %s became %s", ErrKey, key, a.key)
+			}
+			next.Name, next.Version = a.name, a.version
+		} else {
+			if _, err := js.ClassName(body); err != nil {
+				return nil, err
+			}
+			next.Name, next.Version = prev.Name, prev.Version
+		}
+		r.publish(&next, nil)
+		return clone(&next), nil
+	}
+	if typ.script() {
+		r.js.Unload(ctx, key)
+	}
+	a, err := r.activate(ctx, typ, body)
+	if err == nil && a.key != key {
+		r.deactivate(ctx, a)
+		err = fmt.Errorf("%w: %s became %s", ErrKey, key, a.key)
+	}
+	if err != nil {
+		// Bring the previous version back with a fresh context: ctx may be
+		// what failed.
+		if typ.script() {
+			rctx, cancel := context.WithTimeout(context.Background(), rollbackTimeout)
+			pa, rerr := r.activate(rctx, typ, prev.Body)
+			cancel()
+			if rerr != nil {
+				prev.Enabled = false
+				r.publish(&prev, nil)
+				return nil, fmt.Errorf("%w (and the previous version could not be restored, it is now disabled: %v)", err, rerr)
+			}
+			r.publish(&prev, pa.provider)
+		}
+		return nil, err
+	}
+	next.Name, next.Version = a.name, a.version
+	r.publish(&next, a.provider)
+	return clone(&next), nil
 }
 
 // EnableBuiltin installs a built-in provider.
 func (r *Registry) EnableBuiltin(key string) (*Record, error) {
-	for _, b := range Builtins {
-		if b.Key != key {
-			continue
-		}
-		if err := r.claim(key, ""); err != nil {
-			return nil, err
-		}
-		rec := &Record{Type: TypeBuiltin, Key: b.Key, Name: b.Name, Version: b.Version, Origin: "builtin", Enabled: true}
-		r.mu.Lock()
-		r.records[key], r.video[key] = rec, b.New(r.transport)
-		r.mu.Unlock()
-		return clone(rec), nil
+	r.op.Lock()
+	defer r.op.Unlock()
+	b, ok := builtin(key)
+	if !ok {
+		return nil, fmt.Errorf("plugin: no built-in %q", key)
 	}
-	return nil, fmt.Errorf("plugin: no built-in %q", key)
+	if r.taken(key) {
+		return nil, fmt.Errorf("%w: %s", ErrExists, key)
+	}
+	rec := &Record{Type: TypeBuiltin, Key: b.Key, Name: b.Name, Version: b.Version, Origin: "builtin", Enabled: true}
+	r.publish(rec, b.New(r.transport))
+	return clone(rec), nil
 }
 
-// Restore re-activates persisted records at start-up. Records that fail to
-// load are returned with their error and stay in the registry, disabled, so
-// the user can see and remove them; they are never silently dropped.
+// Restore re-activates persisted records at start-up. Disabled records are
+// registered without running anything. Records that fail to load are
+// returned with their error and kept, disabled, so the user can see and
+// remove them; they are never silently dropped.
 func (r *Registry) Restore(ctx context.Context, recs []Record) map[string]error {
+	r.op.Lock()
+	defer r.op.Unlock()
 	failed := map[string]error{}
 	for _, rec := range recs {
 		rec := rec
-		var err error
-		switch {
-		case rec.Type == TypeBuiltin:
-			_, err = r.EnableBuiltin(rec.Key)
-		case rec.SHA256 != "" && digest(rec.Body) != rec.SHA256:
-			err = ErrChecksum
-		default:
-			_, err = r.Install(ctx, rec.Type, rec.Body, rec.Origin, rec.IndexURL, "")
-		}
-		if err == nil && !rec.Enabled {
-			if derr := r.SetEnabled(ctx, rec.Key, false); derr != nil {
-				failed[rec.Key] = derr
-			}
+		if r.taken(rec.Key) {
+			failed[rec.Key] = fmt.Errorf("%w: %s", ErrExists, rec.Key)
 			continue
 		}
-		if err != nil {
-			failed[rec.Key] = err
-			bad := rec
-			bad.Enabled = false
-			r.mu.Lock()
-			if _, exists := r.records[rec.Key]; !exists {
-				r.records[rec.Key] = &bad
-			}
-			r.mu.Unlock()
+		if rec.Type != TypeBuiltin && rec.SHA256 != "" && digest(rec.Body) != rec.SHA256 {
+			failed[rec.Key] = ErrChecksum
+			rec.Enabled = false
+			r.publish(&rec, nil)
+			continue
 		}
+		if !rec.Enabled {
+			r.publish(&rec, nil)
+			continue
+		}
+		var err error
+		if rec.Type == TypeBuiltin {
+			b, ok := builtin(rec.Key)
+			if !ok {
+				err = fmt.Errorf("plugin: no built-in %q", rec.Key)
+			} else {
+				r.publish(&rec, b.New(r.transport))
+				continue
+			}
+		} else {
+			var a *activation
+			a, err = r.activate(ctx, rec.Type, rec.Body)
+			if err == nil && a.key != rec.Key {
+				r.deactivate(ctx, a)
+				err = fmt.Errorf("%w: %s became %s", ErrKey, rec.Key, a.key)
+			}
+			if err == nil {
+				rec.Name, rec.Version = a.name, a.version
+				r.publish(&rec, a.provider)
+				continue
+			}
+		}
+		failed[rec.Key] = err
+		rec.Enabled = false
+		r.publish(&rec, nil)
 	}
 	return failed
 }
 
 // SetEnabled turns a plugin on or off without removing it. A disabled
-// script is unloaded from the engine; enabling loads it again.
+// script is unloaded from the engine; enabling loads it again and checks
+// that it still declares the same key.
 func (r *Registry) SetEnabled(ctx context.Context, key string, on bool) error {
+	r.op.Lock()
+	defer r.op.Unlock()
 	r.mu.Lock()
-	rec, ok := r.records[key]
+	cur, ok := r.records[key]
+	var rec Record
+	if ok {
+		rec = *cur
+	}
 	r.mu.Unlock()
 	if !ok {
 		return ErrNotFound
@@ -272,66 +387,58 @@ func (r *Registry) SetEnabled(ctx context.Context, key string, on bool) error {
 	if rec.Enabled == on {
 		return nil
 	}
-	switch rec.Type {
-	case TypeComic, TypeVideoJS:
-		if on {
-			if _, err := r.js.LoadSource(ctx, rec.Body); err != nil {
-				return err
-			}
-			if rec.Type == TypeVideoJS {
-				vp, _ := r.js.VideoProvider(key)
-				r.mu.Lock()
-				r.video[key] = vp
-				r.mu.Unlock()
-			}
-		} else {
+	if !on {
+		if rec.Type.script() {
 			r.js.Unload(ctx, key)
 		}
-	case TypeKazumi:
-		if on {
-			rule, err := kazumi.Parse([]byte(rec.Body))
-			if err != nil {
-				return err
-			}
-			r.mu.Lock()
-			r.video[key] = kazumi.New(rule, r.transport)
-			r.mu.Unlock()
-		}
+		rec.Enabled = false
+		r.publish(&rec, nil)
+		return nil
+	}
+	var p video.Provider
+	switch rec.Type {
 	case TypeBuiltin:
-		if on {
-			for _, b := range Builtins {
-				if b.Key == key {
-					r.mu.Lock()
-					r.video[key] = b.New(r.transport)
-					r.mu.Unlock()
-				}
-			}
+		b, ok := builtin(key)
+		if !ok {
+			return fmt.Errorf("plugin: no built-in %q", key)
 		}
+		p = b.New(r.transport)
+	default:
+		a, err := r.activate(ctx, rec.Type, rec.Body)
+		if err != nil {
+			return err
+		}
+		if a.key != key {
+			r.deactivate(ctx, a)
+			return fmt.Errorf("%w: %s became %s", ErrKey, key, a.key)
+		}
+		rec.Name, rec.Version, p = a.name, a.version, a.provider
 	}
-	r.mu.Lock()
-	rec.Enabled = on
-	if !on {
-		delete(r.video, key)
-	}
-	r.mu.Unlock()
+	rec.Enabled = true
+	r.publish(&rec, p)
 	return nil
 }
 
 // Remove uninstalls a plugin.
 func (r *Registry) Remove(ctx context.Context, key string) error {
+	r.op.Lock()
+	defer r.op.Unlock()
 	r.mu.Lock()
 	rec, ok := r.records[key]
+	var typ Type
+	var enabled bool
+	if ok {
+		typ, enabled = rec.Type, rec.Enabled
+		delete(r.records, key)
+		delete(r.video, key)
+	}
 	r.mu.Unlock()
 	if !ok {
 		return ErrNotFound
 	}
-	if (rec.Type == TypeComic || rec.Type == TypeVideoJS) && rec.Enabled {
+	if typ.script() && enabled {
 		r.js.Unload(ctx, key)
 	}
-	r.mu.Lock()
-	delete(r.records, key)
-	delete(r.video, key)
-	r.mu.Unlock()
 	return nil
 }
 
@@ -372,10 +479,10 @@ func (r *Registry) Video(key string) (video.Provider, error) {
 		return nil, ErrDisabled
 	}
 	p, ok := r.video[key]
-	if !ok {
+	if !ok || p == nil {
 		return nil, ErrDisabled
 	}
-	return p, nil
+	return wrap(p), nil
 }
 
 // Comic checks that key is an enabled comic source and returns the runtime

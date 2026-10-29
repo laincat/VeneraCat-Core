@@ -12,19 +12,29 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeHost plays the Swift side: it answers HTTP from a route table and
 // keeps data in memory.
 type fakeHost struct {
-	mu       sync.Mutex
-	routes   map[string]string
-	data     map[string]string
-	logs     []string
-	verified int
+	mu        sync.Mutex
+	routes    map[string]string
+	data      map[string]string
+	logs      []string
+	verified  int
+	cancelled []int64
+	panicHTTP bool
+	slowHTTP  chan struct{}
 }
 
 func (h *fakeHost) HTTP(reqJSON string) (string, error) {
+	if h.panicHTTP {
+		panic("swift side blew up")
+	}
+	if h.slowHTTP != nil {
+		<-h.slowHTTP
+	}
 	var r wireRequest
 	if err := json.Unmarshal([]byte(reqJSON), &r); err != nil {
 		return "", err
@@ -76,6 +86,12 @@ func (h *fakeHost) DeleteData(k, d string) error {
 }
 func (h *fakeHost) LoadSetting(string, string) (string, error) { return "", nil }
 func (h *fakeHost) IsLogged(string) bool                       { return false }
+func (h *fakeHost) CancelHTTP(id int64) {
+	h.mu.Lock()
+	h.cancelled = append(h.cancelled, id)
+	h.mu.Unlock()
+}
+
 func (h *fakeHost) Log(level, title, content string) {
 	h.mu.Lock()
 	h.logs = append(h.logs, level+" "+title+" "+content)
@@ -205,4 +221,84 @@ func TestIndexesAndBackup(t *testing.T) {
 	if err != nil || !strings.Contains(plan, `"theme":"dark"`) || strings.Contains(plan, "proxy") {
 		t.Fatalf("plan = %s, %v", plan, err)
 	}
+}
+
+func TestHostPanicAndCancellation(t *testing.T) {
+	h := &fakeHost{data: map[string]string{}, panicHTTP: true}
+	c := newCore(t, h)
+	src := `class P extends ComicSource { name = "P"; key = "p"; version = "1"
+	  async go() { try { await Network.get("https://x.test/", {}); return "no" } catch (e) { return "caught" } } }`
+	if _, err := c.Install(0, "comic", src, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	// A panic in the host's HTTP is reported to the script, not fatal.
+	if out, err := c.CallComic(0, "p", "go", "[]"); err != nil || out != `"caught"` {
+		t.Fatalf("out = %s, %v", out, err)
+	}
+	// Cancelling a call tells the host to abort its request.
+	h.panicHTTP = false
+	h.slowHTTP = make(chan struct{})
+	defer close(h.slowHTTP)
+	id := c.NewCall()
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.CallComic(id, "p", "go", "[]")
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	c.Cancel(id)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled call did not return")
+	}
+}
+
+func TestBadInputDoesNotPanic(t *testing.T) {
+	c := newCore(t, &fakeHost{data: map[string]string{}})
+	calls := []func() error{
+		func() error { _, err := c.CallComic(0, "", "", "not json"); return err },
+		func() error { _, err := c.Restore("{"); return err },
+		func() error { _, err := c.PlanBackup("/nonexistent", "", "x", "{"); return err },
+		func() error { _, err := c.ReadBackup("", "", ""); return err },
+		func() error { _, err := c.VideoPlay(0, "", "", "", ""); return err },
+		func() error { _, err := c.Install(0, "nope", "", "", "", ""); return err },
+		func() error { _, err := c.ParseComicIndex("", ""); return err },
+	}
+	for i, f := range calls {
+		if err := f(); err == nil {
+			t.Errorf("call %d accepted bad input", i)
+		}
+	}
+	if _, err := New("{bad", &fakeHost{}); err == nil {
+		t.Error("bad config accepted")
+	}
+	if _, err := New("{}", nil); err == nil {
+		t.Error("nil host accepted")
+	}
+}
+
+func TestCancelReachesHost(t *testing.T) {
+	h := &fakeHost{data: map[string]string{}, slowHTTP: make(chan struct{})}
+	defer close(h.slowHTTP)
+	c := newCore(t, h)
+	src := "class P extends ComicSource { name = 'P'; key = 'p'; version = '1'\n async go() { await Network.get('https://x.test/', {}); return 1 } }"
+	if _, err := c.Install(0, "comic", src, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	id := c.NewCall()
+	go c.CallComic(id, "p", "go", "[]")
+	time.Sleep(100 * time.Millisecond)
+	c.Cancel(id)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		n := len(h.cancelled)
+		h.mu.Unlock()
+		if n > 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("cancelling the call did not reach Host.CancelHTTP")
 }

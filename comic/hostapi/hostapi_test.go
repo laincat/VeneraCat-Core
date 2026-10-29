@@ -390,3 +390,35 @@ func TestCookieErrors(t *testing.T) {
 		t.Errorf("valid get rejected: %v", err)
 	}
 }
+
+func TestHeaderAndDomainRules(t *testing.T) {
+	for _, bad := range []string{"", "a b", "a:b", "a\x00", "a(b", "a\"b", "ä"} {
+		if ValidHeader(bad, "v") == nil {
+			t.Errorf("header name %q accepted", bad)
+		}
+	}
+	for _, bad := range []string{"a\r\nb", "a\x00", "a\x7f"} {
+		if ValidHeader("X", bad) == nil {
+			t.Errorf("header value %q accepted", bad)
+		}
+	}
+	if err := ValidHeader("X-Test_1.ok~", "tab\tok"); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		host, domain string
+		want         bool
+	}{
+		{"www.example.com", ".example.com", true},
+		{"example.com", "example.com", true},
+		{"badexample.com", "example.com", false},
+		{"1.2.3.4", "2.3.4", false},
+		{"1.2.3.4", "1.2.3.4", true},
+		{"[::1]", "::1", false},
+	}
+	for _, c := range cases {
+		if got := domainMatches(c.host, c.domain); got != c.want {
+			t.Errorf("domainMatches(%q, %q) = %v", c.host, c.domain, got)
+		}
+	}
+}

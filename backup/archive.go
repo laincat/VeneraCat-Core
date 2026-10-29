@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Limits bound what Open reads from an untrusted archive.
@@ -58,6 +60,10 @@ type Archive struct {
 	Unknown []string
 	// Sources lists comic_source members by file name.
 	Sources []string
+	// read counts decompressed bytes (see charge); mu guards it so one
+	// Archive can be read from several goroutines.
+	mu   sync.Mutex
+	read int64
 }
 
 // Open validates the central directory of a .venera archive.
@@ -161,7 +167,52 @@ func (a *Archive) Member(name string) ([]byte, error) {
 	if n > limit {
 		return nil, fmt.Errorf("backup: %s is larger than %d bytes", name, limit)
 	}
+	if err := a.charge(n); err != nil {
+		return nil, err
+	}
 	return buf.Bytes(), nil
+}
+
+// extract streams a member to a new file at path, enforcing the entry and
+// total limits on the bytes actually decompressed.
+func (a *Archive) extract(name, path string) error {
+	f, ok := a.members[name]
+	if !ok {
+		return fmt.Errorf("backup: no member %q", name)
+	}
+	rc, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(out, io.LimitReader(rc, a.limits.MaxEntryBytes+1))
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("backup: extracting %s: %w", name, err)
+	}
+	if n > a.limits.MaxEntryBytes {
+		return fmt.Errorf("backup: %s is larger than %d bytes", name, a.limits.MaxEntryBytes)
+	}
+	return a.charge(n)
+}
+
+// charge counts decompressed bytes against MaxTotalBytes. The central
+// directory sizes were checked in Open, but they can lie; this counts what
+// the decompressor really produced.
+func (a *Archive) charge(n int64) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.read += n
+	if a.read > a.limits.MaxTotalBytes {
+		return fmt.Errorf("%w: archive expands beyond %d bytes", ErrInvalidArchive, a.limits.MaxTotalBytes)
+	}
+	return nil
 }
 
 // SourceKeys returns keys named by comic_source files ("<key>.js",

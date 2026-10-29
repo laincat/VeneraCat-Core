@@ -6,7 +6,11 @@ package video
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"regexp"
+
+	"github.com/laincat/veneracat-core/host"
 )
 
 // Item is a search or catalogue result.
@@ -97,7 +101,9 @@ type Play struct {
 	Encrypted bool `json:"encrypted,omitempty"`
 }
 
-// Validate checks the Play invariants.
+// Validate checks the Play invariants and that every URL is http(s) and
+// every header is well formed, so a plugin cannot point the player at a
+// local file or inject header lines.
 func (p *Play) Validate() error {
 	switch {
 	case p.URL == "" && p.Sniff == nil:
@@ -107,8 +113,43 @@ func (p *Play) Validate() error {
 	case p.Sniff != nil && p.Sniff.Page == "":
 		return errors.New("video: sniff page is empty")
 	}
+	check := func(what, u string) error {
+		if err := httpURL(u); err != nil {
+			return fmt.Errorf("video: %s: %w", what, err)
+		}
+		return nil
+	}
+	if p.URL != "" {
+		if err := check("url", p.URL); err != nil {
+			return err
+		}
+	}
+	if p.Sniff != nil {
+		if err := check("sniff page", p.Sniff.Page); err != nil {
+			return err
+		}
+		if p.Sniff.Match != "" {
+			if _, err := regexp.Compile(p.Sniff.Match); err != nil {
+				return fmt.Errorf("video: sniff match: %w", err)
+			}
+		}
+	}
+	for i, v := range p.Variants {
+		if err := check(fmt.Sprintf("variant %d", i), v.URL); err != nil {
+			return err
+		}
+	}
+	for name, vals := range p.Header {
+		for _, v := range vals {
+			if err := host.ValidHeader(name, v); err != nil {
+				return fmt.Errorf("video: %w", err)
+			}
+		}
+	}
 	return nil
 }
+
+func httpURL(raw string) error { return host.ValidateURL(raw) }
 
 // Provider is the interface every video source implements.
 type Provider interface {

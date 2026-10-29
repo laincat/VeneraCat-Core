@@ -37,6 +37,10 @@ type engine struct {
 	// ctx ends when the engine closes and cancels its host work.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// callCtx is the context of the call running on the loop, read and
+	// written on the loop only. Host work a script starts (http, delay)
+	// stops when that call is cancelled, as well as when the engine closes.
+	callCtx context.Context
 
 	mu     sync.Mutex // serialises run and guards closed
 	closed bool
@@ -97,6 +101,10 @@ func (e *engine) run(ctx context.Context, fn func(*moejs.Runtime) (moejs.Value, 
 		ctx, cancel = context.WithTimeout(ctx, e.mgr.opts.CallTimeout)
 		defer cancel()
 	}
+	callCtx, endCall := mergeDone(ctx, e.ctx)
+	// Ending the call releases host work it started that is still waiting
+	// (an http request nobody awaits any more), and the context's timers.
+	defer endCall()
 	done := make(chan outcome, 1)
 	finish := func(v json.RawMessage, err error) {
 		select {
@@ -107,6 +115,7 @@ func (e *engine) run(ctx context.Context, fn func(*moejs.Runtime) (moejs.Value, 
 	posted := e.loop.RunOnLoop(func(rt *moejs.Runtime) {
 		rt.ClearInterrupt()
 		rt.ResetAllocation()
+		e.callCtx = callCtx
 		v, err := fn(rt)
 		if err != nil {
 			finish(nil, err)
@@ -167,6 +176,26 @@ func (e *engine) close() {
 func isInterrupt(err error) bool {
 	var ie *moejs.InterruptedError
 	return errors.As(err, &ie)
+}
+
+// workCtx is the context for host work started now: the running call's,
+// or the engine's when no call is running (timers firing later).
+func (e *engine) workCtx() context.Context {
+	if e.callCtx != nil {
+		return e.callCtx
+	}
+	return e.ctx
+}
+
+// mergeDone returns a context that ends when either a or b ends, keeping a's
+// deadline and values, and a function that ends it and releases its hooks.
+func mergeDone(a, b context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancelCause(a)
+	stop := context.AfterFunc(b, func() { cancel(context.Cause(b)) })
+	return ctx, func() {
+		stop()
+		cancel(context.Canceled)
+	}
 }
 
 // settle converts v, awaiting it first when it is a promise.

@@ -24,6 +24,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/laincat/veneracat-core/backup"
@@ -41,10 +42,14 @@ const Version = js.CoreVersion
 // and may block; each must return a JSON document (see the types below) or
 // an error.
 type Host interface {
-	// HTTP sends a request: {"method","url","headers":{k:[v]},"bodyBase64",
-	// "cookies":bool,"partition"} and returns {"status","headers":{k:[v]},
-	// "bodyBase64","finalUrl"}.
+	// HTTP sends a request: {"id","method","url","headers":{k:[v]},
+	// "bodyBase64","cookies":bool,"partition"} and returns {"status",
+	// "headers":{k:[v]},"bodyBase64","finalUrl"}. The client must apply its
+	// own timeout; Core gives up waiting after the call deadline.
 	HTTP(requestJSON string) (string, error)
+	// CancelHTTP tells the client that Core no longer waits for request id
+	// (the call was cancelled or timed out). The client should abort it.
+	CancelHTTP(id int64)
 	// Verify shows a challenge {"kind","url","partition","absentMarkers",
 	// "requiredCookies"} in a WebView and returns {"userAgent"} after the
 	// user passed it. Return an error containing "dismissed" when the user
@@ -82,7 +87,8 @@ type Core struct {
 }
 
 // New creates a Core.
-func New(configJSON string, h Host) (*Core, error) {
+func New(configJSON string, h Host) (_ *Core, err error) {
+	defer guard(&err)
 	if h == nil {
 		return nil, errors.New("mobile: host is required")
 	}
@@ -105,7 +111,10 @@ func New(configJSON string, h Host) (*Core, error) {
 }
 
 // Close releases the engine.
-func (c *Core) Close() error { return c.rt.Close() }
+func (c *Core) Close() (err error) {
+	defer guard(&err)
+	return c.rt.Close()
+}
 
 // NewCall reserves a call ID the client can pass to Cancel. Methods that take
 // a callID stop when it is cancelled. Pass 0 for calls that are not
@@ -151,7 +160,8 @@ func encode(v any) (string, error) {
 // --- plugins ---------------------------------------------------------------
 
 // Install installs a plugin: type is "comic", "video-js" or "kazumi-rule".
-func (c *Core) Install(callID int64, typ, body, origin, indexURL, sha256 string) (string, error) {
+func (c *Core) Install(callID int64, typ, body, origin, indexURL, sha256 string) (_ string, err error) {
+	defer guard(&err)
 	ctx, done := c.ctx(callID)
 	defer done()
 	rec, err := c.reg.Install(ctx, plugin.Type(typ), body, origin, indexURL, sha256)
@@ -162,7 +172,8 @@ func (c *Core) Install(callID int64, typ, body, origin, indexURL, sha256 string)
 }
 
 // Replace updates an installed plugin; the old version stays on failure.
-func (c *Core) Replace(callID int64, key, typ, body, origin, indexURL, sha256 string) (string, error) {
+func (c *Core) Replace(callID int64, key, typ, body, origin, indexURL, sha256 string) (_ string, err error) {
+	defer guard(&err)
 	ctx, done := c.ctx(callID)
 	defer done()
 	rec, err := c.reg.Replace(ctx, key, plugin.Type(typ), body, origin, indexURL, sha256)
@@ -173,7 +184,8 @@ func (c *Core) Replace(callID int64, key, typ, body, origin, indexURL, sha256 st
 }
 
 // EnableBuiltin installs a built-in provider such as "builtin_hongguo".
-func (c *Core) EnableBuiltin(key string) (string, error) {
+func (c *Core) EnableBuiltin(key string) (_ string, err error) {
+	defer guard(&err)
 	rec, err := c.reg.EnableBuiltin(key)
 	if err != nil {
 		return "", err
@@ -183,7 +195,8 @@ func (c *Core) EnableBuiltin(key string) (string, error) {
 
 // Restore re-activates persisted records (a JSON array of records) and
 // returns {key: error} for the ones that failed.
-func (c *Core) Restore(recordsJSON string) (string, error) {
+func (c *Core) Restore(recordsJSON string) (_ string, err error) {
+	defer guard(&err)
 	var recs []plugin.Record
 	if err := json.Unmarshal([]byte(recordsJSON), &recs); err != nil {
 		return "", err
@@ -197,15 +210,20 @@ func (c *Core) Restore(recordsJSON string) (string, error) {
 }
 
 // SetEnabled turns a plugin on or off.
-func (c *Core) SetEnabled(key string, on bool) error {
+func (c *Core) SetEnabled(key string, on bool) (err error) {
+	defer guard(&err)
 	return c.reg.SetEnabled(context.Background(), key, on)
 }
 
 // Remove uninstalls a plugin.
-func (c *Core) Remove(key string) error { return c.reg.Remove(context.Background(), key) }
+func (c *Core) Remove(key string) (err error) {
+	defer guard(&err)
+	return c.reg.Remove(context.Background(), key)
+}
 
 // Plugins lists installed plugins as JSON records, without script bodies.
-func (c *Core) Plugins() (string, error) {
+func (c *Core) Plugins() (_ string, err error) {
+	defer guard(&err)
 	list := c.reg.List()
 	for i := range list {
 		list[i].Body = ""
@@ -214,13 +232,17 @@ func (c *Core) Plugins() (string, error) {
 }
 
 // Records lists installed plugins with bodies, for the client to persist.
-func (c *Core) Records() (string, error) { return encode(c.reg.List()) }
+func (c *Core) Records() (_ string, err error) {
+	defer guard(&err)
+	return encode(c.reg.List())
+}
 
 // --- comic sources ---------------------------------------------------------
 
 // CallComic calls ComicSource.sources[key].<path>(args...) where argsJSON is
 // a JSON array, and returns the JSON result.
-func (c *Core) CallComic(callID int64, key, path, argsJSON string) (string, error) {
+func (c *Core) CallComic(callID int64, key, path, argsJSON string) (_ string, err error) {
+	defer guard(&err)
 	rt, err := c.reg.Comic(key)
 	if err != nil {
 		return "", err
@@ -242,7 +264,8 @@ func (c *Core) CallComic(callID int64, key, path, argsJSON string) (string, erro
 }
 
 // HasComic reports whether a comic source defines path (e.g. "search.load").
-func (c *Core) HasComic(key, path string) (bool, error) {
+func (c *Core) HasComic(key, path string) (_ bool, err error) {
+	defer guard(&err)
 	rt, err := c.reg.Comic(key)
 	if err != nil {
 		return false, err
@@ -255,7 +278,8 @@ func (c *Core) HasComic(key, path string) (bool, error) {
 func (c *Core) video(key string) (video.Provider, error) { return c.reg.Video(key) }
 
 // VideoSearch returns a video.Page as JSON.
-func (c *Core) VideoSearch(callID int64, key, keyword, cursor string) (string, error) {
+func (c *Core) VideoSearch(callID int64, key, keyword, cursor string) (_ string, err error) {
+	defer guard(&err)
 	p, err := c.video(key)
 	if err != nil {
 		return "", err
@@ -270,7 +294,8 @@ func (c *Core) VideoSearch(callID int64, key, keyword, cursor string) (string, e
 }
 
 // VideoCategories lists browsable sections, or "[]".
-func (c *Core) VideoCategories(key string) (string, error) {
+func (c *Core) VideoCategories(key string) (_ string, err error) {
+	defer guard(&err)
 	p, err := c.video(key)
 	if err != nil {
 		return "", err
@@ -282,7 +307,8 @@ func (c *Core) VideoCategories(key string) (string, error) {
 }
 
 // VideoExplore pages through a category.
-func (c *Core) VideoExplore(callID int64, key, category, cursor string) (string, error) {
+func (c *Core) VideoExplore(callID int64, key, category, cursor string) (_ string, err error) {
+	defer guard(&err)
 	p, err := c.video(key)
 	if err != nil {
 		return "", err
@@ -301,7 +327,8 @@ func (c *Core) VideoExplore(callID int64, key, category, cursor string) (string,
 }
 
 // VideoDetails returns video.Details as JSON.
-func (c *Core) VideoDetails(callID int64, key, id string) (string, error) {
+func (c *Core) VideoDetails(callID int64, key, id string) (_ string, err error) {
+	defer guard(&err)
 	p, err := c.video(key)
 	if err != nil {
 		return "", err
@@ -317,7 +344,8 @@ func (c *Core) VideoDetails(callID int64, key, id string) (string, error) {
 
 // VideoPlay returns video.Play as JSON. When it contains "sniff" the client
 // resolves the media URL with its WebView.
-func (c *Core) VideoPlay(callID int64, key, itemID, lineID, episodeID string) (string, error) {
+func (c *Core) VideoPlay(callID int64, key, itemID, lineID, episodeID string) (_ string, err error) {
+	defer guard(&err)
 	p, err := c.video(key)
 	if err != nil {
 		return "", err
@@ -334,7 +362,8 @@ func (c *Core) VideoPlay(callID int64, key, itemID, lineID, episodeID string) (s
 // --- subscriptions and backups --------------------------------------------------
 
 // ParseComicIndex parses an index.json document fetched from indexURL.
-func (c *Core) ParseComicIndex(data, indexURL string) (string, error) {
+func (c *Core) ParseComicIndex(data, indexURL string) (_ string, err error) {
+	defer guard(&err)
 	idx, err := subscription.ParseComic([]byte(data), indexURL)
 	if err != nil {
 		return "", err
@@ -343,7 +372,8 @@ func (c *Core) ParseComicIndex(data, indexURL string) (string, error) {
 }
 
 // ParseVideoIndex parses a vcvideo.json document fetched from indexURL.
-func (c *Core) ParseVideoIndex(data, indexURL string) (string, error) {
+func (c *Core) ParseVideoIndex(data, indexURL string) (_ string, err error) {
+	defer guard(&err)
 	idx, err := subscription.Parse([]byte(data), indexURL)
 	if err != nil {
 		return "", err
@@ -353,7 +383,8 @@ func (c *Core) ParseVideoIndex(data, indexURL string) (string, error) {
 
 // ReadBackup reads a .venera file at path and returns the preview content.
 // knownKeysJSON is a JSON array of installed source keys.
-func (c *Core) ReadBackup(path, tempDir, knownKeysJSON string) (string, error) {
+func (c *Core) ReadBackup(path, tempDir, knownKeysJSON string) (_ string, err error) {
+	defer guard(&err)
 	content, err := readBackup(path, tempDir, knownKeysJSON)
 	if err != nil {
 		return "", err
@@ -363,7 +394,8 @@ func (c *Core) ReadBackup(path, tempDir, knownKeysJSON string) (string, error) {
 
 // PlanBackup builds a restore plan. selectionJSON mirrors backup.Selection
 // with lower-case keys; the plan includes cookies only if selected.
-func (c *Core) PlanBackup(path, tempDir, knownKeysJSON, selectionJSON string) (string, error) {
+func (c *Core) PlanBackup(path, tempDir, knownKeysJSON, selectionJSON string) (_ string, err error) {
+	defer guard(&err)
 	content, err := readBackup(path, tempDir, knownKeysJSON)
 	if err != nil {
 		return "", err
@@ -387,9 +419,13 @@ func (c *Core) PlanBackup(path, tempDir, knownKeysJSON, selectionJSON string) (s
 // --- host bridge ------------------------------------------------------------------
 
 // hostBridge adapts the JSON Host to Core's Go interfaces.
-type hostBridge struct{ h Host }
+type hostBridge struct {
+	h      Host
+	nextID atomic.Int64
+}
 
 type wireRequest struct {
+	ID         int64       `json:"id"`
 	Method     string      `json:"method"`
 	URL        string      `json:"url"`
 	Headers    http.Header `json:"headers,omitempty"`
@@ -406,7 +442,8 @@ type wireResponse struct {
 }
 
 func (b *hostBridge) Do(ctx context.Context, r *host.Request) (*host.Response, error) {
-	req := wireRequest{Method: r.Method, URL: r.URL, Headers: r.Header, Cookies: r.Cookies, Partition: r.Partition}
+	id := b.nextID.Add(1)
+	req := wireRequest{ID: id, Method: r.Method, URL: r.URL, Headers: r.Header, Cookies: r.Cookies, Partition: r.Partition}
 	if len(r.Body) > 0 {
 		req.BodyBase64 = base64.StdEncoding.EncodeToString(r.Body)
 	}
@@ -417,6 +454,11 @@ func (b *hostBridge) Do(ctx context.Context, r *host.Request) (*host.Response, e
 	}
 	ch := make(chan result, 1)
 	go func() {
+		defer func() {
+			if p := recover(); p != nil {
+				ch <- result{"", fmt.Errorf("mobile: host HTTP panicked: %v", p)}
+			}
+		}()
 		out, err := b.h.HTTP(string(in))
 		ch <- result{out, err}
 	}()
@@ -424,6 +466,9 @@ func (b *hostBridge) Do(ctx context.Context, r *host.Request) (*host.Response, e
 	select {
 	case res = <-ch:
 	case <-ctx.Done():
+		// The goroutine above ends when the client returns; ask it to abort
+		// so it returns soon.
+		go b.h.CancelHTTP(id)
 		return nil, ctx.Err()
 	}
 	if res.err != nil {
@@ -443,7 +488,22 @@ func (b *hostBridge) Do(ctx context.Context, r *host.Request) (*host.Response, e
 func (b *hostBridge) Verify(ctx context.Context, c *host.Challenge) (*host.Clearance, error) {
 	in, _ := json.Marshal(map[string]any{"kind": c.Kind, "url": c.URL, "partition": c.Partition,
 		"absentMarkers": c.Done.AbsentMarkers, "requiredCookies": c.Done.RequiredCookies})
-	out, err := b.h.Verify(string(in))
+	type result struct {
+		out string
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		out, err := b.h.Verify(string(in))
+		ch <- result{out, err}
+	}()
+	var res result
+	select {
+	case res = <-ch:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	out, err := res.out, res.err
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "dismissed") {
 			return nil, host.ErrChallengeDismissed
@@ -500,4 +560,12 @@ func readBackup(path, tempDir, knownKeysJSON string) (*backup.Content, error) {
 		return nil, err
 	}
 	return a.Read(context.Background(), backup.Options{KnownKeys: known, TempDir: tempDir})
+}
+
+// guard turns a panic into an error. gomobile does not recover panics, so an
+// unexpected one would terminate the app; every exported method defers it.
+func guard(err *error) {
+	if p := recover(); p != nil {
+		*err = fmt.Errorf("mobile: internal error: %v", p)
+	}
 }

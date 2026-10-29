@@ -270,15 +270,13 @@ func (a *Archive) readSources() ([]Source, error) {
 	return out, nil
 }
 
-// openDB extracts a database member and opens it read-only. Write-ahead and
+// openDB extracts a database member straight to a temporary file and opens
+// it read-only. The member is streamed, never held in memory, so a large
+// history database does not get a mobile app killed. Write-ahead and
 // journal files are not part of official exports and are ignored.
 func (a *Archive) openDB(dir, name string) (*sql.DB, error) {
-	b, err := a.Member(name)
-	if err != nil {
-		return nil, err
-	}
 	p := filepath.Join(dir, filepath.Base(name))
-	if err := os.WriteFile(p, b, 0o600); err != nil {
+	if err := a.extract(name, p); err != nil {
 		return nil, err
 	}
 	dsn := "file:" + filepath.ToSlash(p) + "?mode=ro&_pragma=query_only(1)"

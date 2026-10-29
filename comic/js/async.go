@@ -53,9 +53,10 @@ func (e *engine) http(msg map[string]any) (moejs.Value, error) {
 		hm.Extra = x
 	}
 	key := e.partitionKey()
+	ctx := e.workCtx()
 	p, settle := e.loop.NewPromise()
 	go func() {
-		res := hostapi.DoHTTP(e.ctx, e.mgr.transport, key, hm, e.mgr.svc.Env.DefaultUA)
+		res := hostapi.DoHTTP(ctx, e.mgr.transport, key, hm, e.mgr.svc.Env.DefaultUA)
 		settle(func(rt *moejs.Runtime) (moejs.Value, error) { return httpValue(rt, res) })
 	}()
 	return p, nil

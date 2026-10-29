@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -146,27 +145,10 @@ func httpResponse(resp *host.Response, wantBytes bool) HTTPResult {
 
 // validateURL accepts absolute http and https URLs with a host and no
 // credentials. Credentials in a URL would leak into logs and referrers.
-func validateURL(raw string) error {
-	if raw == "" {
-		return errors.New("url is empty")
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("invalid url: %w", err)
-	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https":
-	default:
-		return fmt.Errorf("unsupported url scheme %q: only http and https are allowed", u.Scheme)
-	}
-	if u.Hostname() == "" {
-		return errors.New("url has no host")
-	}
-	if u.User != nil {
-		return errors.New("url must not contain credentials")
-	}
-	return nil
-}
+// ValidateURL is host.ValidateURL.
+func ValidateURL(raw string) error { return host.ValidateURL(raw) }
+
+func validateURL(raw string) error { return host.ValidateURL(raw) }
 
 func normalizeMethod(m string) (string, error) {
 	m = strings.ToUpper(strings.TrimSpace(m))
@@ -189,17 +171,17 @@ func buildHeader(in map[string]any) (http.Header, error) {
 		if v == nil {
 			continue
 		}
-		if k == "" || strings.ContainsAny(k, " \t\r\n:") {
-			return nil, fmt.Errorf("invalid header name %q", k)
-		}
 		val := fmt.Sprint(v)
-		if strings.ContainsAny(val, "\r\n") {
-			return nil, fmt.Errorf("invalid value for header %q", k)
+		if err := host.ValidHeader(k, val); err != nil {
+			return nil, err
 		}
 		h.Set(k, val)
 	}
 	return h, nil
 }
+
+// ValidHeader is host.ValidHeader.
+func ValidHeader(name, value string) error { return host.ValidHeader(name, value) }
 
 // encodeBody turns the sendMessage data field into request bytes. A map is
 // sent as JSON, with Content-Type set when the script gave none.

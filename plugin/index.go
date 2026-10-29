@@ -27,27 +27,44 @@ func (r *Registry) InstallFromVideoIndex(ctx context.Context, indexURL string, e
 	if err != nil {
 		return nil, err
 	}
-	rec, err := r.Install(ctx, typ, body, entry.URL, indexURL, entry.SHA256)
-	if err != nil {
-		return nil, err
-	}
-	if rec.Key != entry.Key {
-		_ = r.Remove(ctx, rec.Key)
-		return nil, fmt.Errorf("plugin: index entry %s installed key %s", entry.Key, rec.Key)
-	}
-	return rec, nil
+	return r.installExpecting(ctx, entry.Key, typ, body, entry.URL, indexURL, entry.SHA256)
 }
 
 // InstallFromComicIndex installs an entry of a comic index.json. body is the
 // downloaded script. The script's key must equal the entry's key.
 func (r *Registry) InstallFromComicIndex(ctx context.Context, indexURL string, entry subscription.Entry, body string) (*Record, error) {
-	rec, err := r.Install(ctx, TypeComic, body, entry.URL, indexURL, "")
+	return r.installExpecting(ctx, entry.Key, TypeComic, body, entry.URL, indexURL, "")
+}
+
+// installExpecting installs body only if it declares wantKey. The check and
+// the install happen under the operation lock, so a mismatching plugin is
+// never visible in the registry.
+func (r *Registry) installExpecting(ctx context.Context, wantKey string, typ Type, body, origin, indexURL, sha string) (*Record, error) {
+	r.op.Lock()
+	defer r.op.Unlock()
+	sum := digest(body)
+	if sha != "" && sha != sum {
+		return nil, ErrChecksum
+	}
+	if r.taken(wantKey) {
+		return nil, fmt.Errorf("%w: %s", ErrExists, wantKey)
+	}
+	a, err := r.activate(ctx, typ, body)
 	if err != nil {
 		return nil, err
 	}
-	if rec.Key != entry.Key {
-		_ = r.Remove(ctx, rec.Key)
-		return nil, fmt.Errorf("plugin: index entry %s installed key %s", entry.Key, rec.Key)
+	if a.key != wantKey {
+		// activate succeeded, so the runtime held no script under a.key
+		// before: the loaded engine is ours to unload.
+		r.deactivate(ctx, a)
+		return nil, fmt.Errorf("%w: index lists %s, script declares %s", ErrKey, wantKey, a.key)
 	}
-	return rec, nil
+	if r.taken(a.key) {
+		r.deactivate(ctx, a)
+		return nil, fmt.Errorf("%w: %s", ErrExists, a.key)
+	}
+	rec := &Record{Type: typ, Key: a.key, Name: a.name, Version: a.version, Body: body, SHA256: sum,
+		Origin: origin, IndexURL: indexURL, Enabled: true}
+	r.publish(rec, a.provider)
+	return clone(rec), nil
 }

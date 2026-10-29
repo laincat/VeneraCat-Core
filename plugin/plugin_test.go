@@ -13,6 +13,7 @@ import (
 	"github.com/laincat/veneracat-core/comic/js"
 	"github.com/laincat/veneracat-core/host"
 	"github.com/laincat/veneracat-core/subscription"
+	"github.com/laincat/veneracat-core/video"
 )
 
 type mem struct {
@@ -258,5 +259,136 @@ func TestInstallFromIndexes(t *testing.T) {
 	ci, _ := subscription.ParseComic([]byte(`[{"name":"C","key":"c1","version":"1.0.0","fileName":"c.js"}]`), "https://h.test/index.json")
 	if _, err := r.InstallFromComicIndex(ctx, "https://h.test/index.json", ci.Entries[0], comicV1); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A video script whose key changes on every load (key = "k" + Date.now())
+// must not leave a nil provider behind or an orphaned engine.
+func TestDynamicKeyCannotBeReEnabled(t *testing.T) {
+	r := newRegistry(t)
+	ctx := context.Background()
+	dyn := "class V extends VideoSource { name = 'V'; key = 'k' + Date.now() + Math.floor(Math.random()*1e6); version = '1'\n" +
+		"video = { loadInfo: async () => ({title: 't', lines: []}), loadPlay: async () => ({url: 'https://x.test/a.mp4'}) } }"
+	rec, err := r.Install(ctx, TypeVideoJS, dyn, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetEnabled(ctx, rec.Key, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetEnabled(ctx, rec.Key, true); !errors.Is(err, ErrKey) {
+		t.Fatalf("re-enable with a new key: %v", err)
+	}
+	if _, err := r.Video(rec.Key); !errors.Is(err, ErrDisabled) {
+		t.Fatalf("Video after failed enable: %v", err)
+	}
+	if n := len(r.js.Sources()); n != 0 {
+		t.Fatalf("orphaned engines: %+v", r.js.Sources())
+	}
+}
+
+func TestReplaceDisabledStaysDisabled(t *testing.T) {
+	r := newRegistry(t)
+	ctx := context.Background()
+	if _, err := r.Install(ctx, TypeComic, comicV1, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetEnabled(ctx, "c1", false); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := r.Replace(ctx, "c1", TypeComic, comicV2, "", "", "")
+	if err != nil || rec.Enabled {
+		t.Fatalf("replace disabled = %+v, %v", rec, err)
+	}
+	if len(r.js.Sources()) != 0 {
+		t.Fatal("replacing a disabled plugin ran its script")
+	}
+	if _, err := r.Replace(ctx, "c1", TypeKazumi, kazumiRule(t), "", "", ""); !errors.Is(err, ErrWrongUse) {
+		t.Fatalf("type change accepted: %v", err)
+	}
+}
+
+func TestRestoreDoesNotRunDisabledScripts(t *testing.T) {
+	r := newRegistry(t)
+	ctx := context.Background()
+	failed := r.Restore(ctx, []Record{{Type: TypeComic, Key: "c1", Name: "C", Version: "1", Body: comicV1, Enabled: false}})
+	if len(failed) != 0 {
+		t.Fatal(failed)
+	}
+	if len(r.js.Sources()) != 0 {
+		t.Fatal("disabled record was executed on restore")
+	}
+	if err := r.SetEnabled(ctx, "c1", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Comic("c1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConcurrentOperations(t *testing.T) {
+	r := newRegistry(t)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			key := "c" + string(rune('a'+i))
+			body := "class C extends ComicSource { name = 'C'; key = '" + key + "'; version = '1' }"
+			if _, err := r.Install(ctx, TypeComic, body, "", "", ""); err != nil {
+				t.Error(err)
+				return
+			}
+			_ = r.SetEnabled(ctx, key, false)
+			_ = r.SetEnabled(ctx, key, true)
+			_ = r.List()
+		}(i)
+	}
+	wg.Wait()
+	if n := len(r.List()); n != 8 {
+		t.Fatalf("records = %d", n)
+	}
+	if n := len(r.js.Sources()); n != 8 {
+		t.Fatalf("engines = %d", n)
+	}
+}
+
+func TestUnsafePlayResultsRejected(t *testing.T) {
+	r := newRegistry(t)
+	ctx := context.Background()
+	evil := `class V extends VideoSource { name = 'V'; key = 'v_evil'; version = '1'
+  video = {
+    loadInfo: async () => ({lines: []}),
+    loadPlay: async (i, l, e) => {
+      if (e === 'file') return {url: 'file:///etc/passwd'}
+      if (e === 'hdr') return {url: 'https://x.test/a.m3u8', headers: {['X' + String.fromCharCode(13, 10) + 'Host']: 'evil'}}
+      if (e === 'sniff') return {sniff: {page: 'javascript:alert(1)'}}
+      return {url: 'https://x.test/ok.mp4'}
+    }
+  }
+}`
+	if _, err := r.Install(ctx, TypeVideoJS, evil, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.Video("v_evil")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ep := range []string{"file", "hdr", "sniff"} {
+		if _, err := p.Play(ctx, "i", "l", ep); err == nil {
+			t.Errorf("%s: unsafe play result accepted", ep)
+		}
+	}
+	if play, err := p.Play(ctx, "i", "l", "ok"); err != nil || play.URL != "https://x.test/ok.mp4" {
+		t.Fatalf("safe play = %+v, %v", play, err)
+	}
+	// Built-ins keep their catalogue through the wrapper.
+	if _, err := r.EnableBuiltin("builtin_hongguo"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := r.Video("builtin_hongguo")
+	if _, ok := b.(video.Explorer); !ok {
+		t.Fatal("wrapper hid the Explorer interface")
 	}
 }
