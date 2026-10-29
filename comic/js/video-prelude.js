@@ -10,6 +10,8 @@
  *
  *   class Demo extends VideoSource {
  *     name = "Demo"; key = "demo"; version = "1.0.0"
+ *     author = {name: "Alice", url: "https://github.com/alice"}
+ *     homepage = "https://github.com/alice/demo-source"
  *     search = { load: async (keyword, options, page) => ({videos: [new Video({...})], maxPage: 1}) }
  *     video = {
  *       loadInfo: async (id) => new VideoDetails({title, lines: [{id, name, episodes: [{id, title}]}]}),
@@ -63,6 +65,10 @@
     version;
     minCoreVersion;
     url;
+    /** "Name", {name, url} or a list of those. Optional. */
+    author;
+    /** Project or source page, http(s). Optional. */
+    homepage;
     translation = {};
 
     static sources = {};

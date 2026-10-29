@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/laincat/veneracat-core/attribution"
 	"github.com/laincat/veneracat-core/comic/js"
 	"github.com/laincat/veneracat-core/host"
 	"github.com/laincat/veneracat-core/video"
@@ -52,18 +53,30 @@ type Record struct {
 	// IndexURL is the subscription index the plugin was installed from.
 	IndexURL string `json:"indexUrl,omitempty"`
 	Enabled  bool   `json:"enabled"`
+	// Attribution is the plugin's own declaration, with missing parts taken
+	// from its subscription entry (IndexAttribution).
+	Attribution attribution.Info `json:"attribution"`
+	// IndexAttribution is what the subscription entry said, kept so an
+	// update of the script can be merged again.
+	IndexAttribution attribution.Info `json:"indexAttribution,omitempty"`
+	// Warnings about optional metadata (for example an invalid author URL).
+	Warnings []string `json:"warnings,omitempty"`
 }
+
+// MissingAttribution reports what the UI should flag on a plugin.
+func (r Record) MissingAttribution() (author, homepage bool) { return r.Attribution.Missing() }
 
 // Builtin describes a provider compiled into Core.
 type Builtin struct {
 	Key, Name, Version string
+	Attribution        attribution.Info
 	New                func(host.Transport) video.Provider
 }
 
 // Builtins lists the built-in providers. They are installed only when the
 // user enables them.
 var Builtins = []Builtin{
-	{Key: "builtin_hongguo", Name: "红果短剧", Version: "0.1.0",
+	{Key: hongguo.Key, Name: "红果短剧", Version: "0.1.0", Attribution: hongguo.Attribution,
 		New: func(t host.Transport) video.Provider { return hongguo.New(t) }},
 }
 
@@ -118,8 +131,18 @@ const rollbackTimeout = 30 * time.Second
 // activation is a loaded plugin not yet published in the registry.
 type activation struct {
 	key, name, version string
+	attribution        attribution.Info
+	warnings           []string
 	provider           video.Provider // nil for comic sources
 	loadedScript       bool           // the JS runtime holds key
+}
+
+// apply copies what the loaded body declares into rec, merging the
+// attribution with the subscription entry's.
+func (a *activation) apply(rec *Record) {
+	rec.Name, rec.Version = a.name, a.version
+	rec.Attribution = attribution.Merge(a.attribution, rec.IndexAttribution)
+	rec.Warnings = a.warnings
 }
 
 // activate loads body without touching the registry maps. A JS script whose
@@ -133,7 +156,7 @@ func (r *Registry) activate(ctx context.Context, typ Type, body string) (*activa
 		}
 		p := kazumi.New(rule, r.transport)
 		info := p.Info()
-		return &activation{key: info.Key, name: info.Name, version: info.Version, provider: p}, nil
+		return &activation{key: info.Key, name: info.Name, version: info.Version, attribution: info.Attribution, provider: p}, nil
 	case TypeComic, TypeVideoJS:
 		if r.js == nil {
 			return nil, errors.New("plugin: no JavaScript runtime")
@@ -142,7 +165,8 @@ func (r *Registry) activate(ctx context.Context, typ Type, body string) (*activa
 		if err != nil {
 			return nil, err
 		}
-		a := &activation{key: meta.Key, name: meta.Name, version: meta.Version, loadedScript: true}
+		a := &activation{key: meta.Key, name: meta.Name, version: meta.Version, attribution: meta.Attribution,
+			warnings: meta.Warnings, loadedScript: true}
 		got := TypeComic
 		if meta.Kind == js.KindVideo {
 			got = TypeVideoJS
@@ -197,10 +221,10 @@ func (r *Registry) publish(rec *Record, p video.Provider) {
 func (r *Registry) Install(ctx context.Context, typ Type, body, origin, indexURL, wantSHA256 string) (*Record, error) {
 	r.op.Lock()
 	defer r.op.Unlock()
-	return r.install(ctx, typ, body, origin, indexURL, wantSHA256)
+	return r.install(ctx, typ, body, origin, indexURL, wantSHA256, attribution.Info{})
 }
 
-func (r *Registry) install(ctx context.Context, typ Type, body, origin, indexURL, want string) (*Record, error) {
+func (r *Registry) install(ctx context.Context, typ Type, body, origin, indexURL, want string, indexAttr attribution.Info) (*Record, error) {
 	sum := digest(body)
 	if want != "" && want != sum {
 		return nil, ErrChecksum
@@ -219,8 +243,9 @@ func (r *Registry) install(ctx context.Context, typ Type, body, origin, indexURL
 		r.deactivate(ctx, a)
 		return nil, fmt.Errorf("%w: %s", ErrExists, a.key)
 	}
-	rec := &Record{Type: typ, Key: a.key, Name: a.name, Version: a.version, Body: body, SHA256: sum,
-		Origin: origin, IndexURL: indexURL, Enabled: true}
+	rec := &Record{Type: typ, Key: a.key, Body: body, SHA256: sum, Origin: origin, IndexURL: indexURL,
+		Enabled: true, IndexAttribution: indexAttr}
+	a.apply(rec)
 	r.publish(rec, a.provider)
 	return clone(rec), nil
 }
@@ -248,7 +273,8 @@ func (r *Registry) Replace(ctx context.Context, key string, typ Type, body, orig
 	if wantSHA256 != "" && wantSHA256 != sum {
 		return nil, ErrChecksum
 	}
-	next := Record{Type: typ, Key: key, Body: body, SHA256: sum, Origin: origin, IndexURL: indexURL, Enabled: prev.Enabled}
+	next := Record{Type: typ, Key: key, Body: body, SHA256: sum, Origin: origin, IndexURL: indexURL, Enabled: prev.Enabled,
+		IndexAttribution: prev.IndexAttribution, Attribution: prev.Attribution}
 	if !prev.Enabled {
 		// Validate without running anything: the new body is checked when the
 		// user enables the plugin. Kazumi rules can be parsed safely.
@@ -260,7 +286,7 @@ func (r *Registry) Replace(ctx context.Context, key string, typ Type, body, orig
 			if a.key != key {
 				return nil, fmt.Errorf("%w: %s became %s", ErrKey, key, a.key)
 			}
-			next.Name, next.Version = a.name, a.version
+			a.apply(&next)
 		} else {
 			if _, err := js.ClassName(body); err != nil {
 				return nil, err
@@ -294,7 +320,7 @@ func (r *Registry) Replace(ctx context.Context, key string, typ Type, body, orig
 		}
 		return nil, err
 	}
-	next.Name, next.Version = a.name, a.version
+	a.apply(&next)
 	r.publish(&next, a.provider)
 	return clone(&next), nil
 }
@@ -310,7 +336,8 @@ func (r *Registry) EnableBuiltin(key string) (*Record, error) {
 	if r.taken(key) {
 		return nil, fmt.Errorf("%w: %s", ErrExists, key)
 	}
-	rec := &Record{Type: TypeBuiltin, Key: b.Key, Name: b.Name, Version: b.Version, Origin: "builtin", Enabled: true}
+	rec := &Record{Type: TypeBuiltin, Key: b.Key, Name: b.Name, Version: b.Version, Origin: "builtin", Enabled: true,
+		Attribution: b.Attribution}
 	r.publish(rec, b.New(r.transport))
 	return clone(rec), nil
 }
@@ -356,7 +383,7 @@ func (r *Registry) Restore(ctx context.Context, recs []Record) map[string]error 
 				err = fmt.Errorf("%w: %s became %s", ErrKey, rec.Key, a.key)
 			}
 			if err == nil {
-				rec.Name, rec.Version = a.name, a.version
+				a.apply(&rec)
 				r.publish(&rec, a.provider)
 				continue
 			}
@@ -412,7 +439,8 @@ func (r *Registry) SetEnabled(ctx context.Context, key string, on bool) error {
 			r.deactivate(ctx, a)
 			return fmt.Errorf("%w: %s became %s", ErrKey, key, a.key)
 		}
-		rec.Name, rec.Version, p = a.name, a.version, a.provider
+		a.apply(&rec)
+		p = a.provider
 	}
 	rec.Enabled = true
 	r.publish(&rec, p)

@@ -143,3 +143,30 @@ func TestCheckUpdate(t *testing.T) {
 		t.Fatalf("key mismatch: %v", err)
 	}
 }
+
+func TestAttributionInIndexes(t *testing.T) {
+	ci, err := ParseComic([]byte(`[
+	  {"name":"A","key":"a","version":"1","fileName":"a.js","author":{"name":"Alice","url":"https://a.test"},"homepage":"https://a.test/src"},
+	  {"name":"B","key":"b","version":"1","fileName":"b.js"}]`), "https://h.test/index.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := ci.Entries[0].Attribution; a.Authors[0].Name != "Alice" || a.Homepage != "https://a.test/src" {
+		t.Fatalf("comic entry = %+v", a)
+	}
+	if noA, noH := ci.Entries[1].Attribution.Missing(); !noA || !noH {
+		t.Fatal("missing attribution not reported")
+	}
+	vi, err := Parse([]byte(`{"$schema":"vcvideo/1","name":"n","author":"Maintainer","homepage":"javascript:x",
+	  "plugins":[{"type":"js","key":"v","name":"V","version":"1","url":"v.js","author":["P1",{"name":"P2"}],"homepage":"https://p.test"}]}`),
+		"https://h.test/vcvideo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vi.Attribution.Authors[0].Name != "Maintainer" || vi.Homepage != "" {
+		t.Fatalf("index attribution = %+v homepage %q", vi.Attribution, vi.Homepage)
+	}
+	if p := vi.Plugins[0].Attribution; len(p.Authors) != 2 || p.Homepage != "https://p.test" {
+		t.Fatalf("plugin attribution = %+v", p)
+	}
+}

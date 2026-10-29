@@ -36,7 +36,8 @@ func New(rule *Rule, t host.Transport) *Provider {
 
 // Info implements video.Provider.
 func (p *Provider) Info() video.Info {
-	return video.Info{Key: p.Rule.Key(), Name: p.Rule.Name, Version: p.Rule.Version, Kind: "kazumi-rule", BaseURL: p.Rule.BaseURL}
+	return video.Info{Key: p.Rule.Key(), Name: p.Rule.Name, Version: p.Rule.Version, Kind: "kazumi-rule", BaseURL: p.Rule.BaseURL,
+		Attribution: p.Rule.Attribution}
 }
 
 // Partition isolates this rule's cookies and clearance.

@@ -142,3 +142,34 @@ VeneraCat Core (Go)
 2. 是否直接兼容 KazumiRules(87 条,MIT)?建议兼容,这是现成内容最多的生态。
 3. AniBaka 的 `anx-rule/2` 流水线规则要不要也兼容?能力最强,但 op 多达 30 余种,工作量大。建议第二阶段再看。
 4. 弹幕来源(弹弹 Play、Bangumi 等)放到第二阶段。
+
+## 8. 作者与主页(所有插件)
+
+所有插件都可以声明作者和主页,两项都**可选**:缺失时客户端在界面上提示"未提供作者/主页",不拒绝安装。
+
+写在脚本里(漫画源与视频源相同):
+
+```js
+class Demo extends VideoSource {
+  name = "Demo"; key = "demo"; version = "1.0.0"
+  author = [{name: "Alice", url: "https://github.com/alice"}, "Bob"]   // 字符串、对象或二者组成的数组
+  homepage = "https://github.com/alice/demo-source"
+}
+```
+
+写在订阅条目里(漫画 `index.json` 与 `vcvideo.json` 的插件条目都支持,`vcvideo.json` 顶层也可以写订阅维护者):
+
+```json
+{"name": "Demo", "key": "demo", "version": "1.0.0", "fileName": "demo.js",
+ "author": {"name": "Alice", "url": "https://github.com/alice"},
+ "homepage": "https://github.com/alice/demo-source"}
+```
+
+Kazumi 规则文件里也可以加 `author`、`homepage`;Kazumi 会忽略未知字段,规则仍然兼容 Kazumi。
+
+规则:
+
+- 脚本(或规则)里声明的优先,缺的部分用订阅条目补齐;作者和主页分别合并。
+- `url` 和 `homepage` 只接受 http(s),不能带账号密码;不合法的部分丢弃并给出警告,不影响安装。
+- 最多 16 位作者,名字最长 100 个字符。
+- 内置源注明其改写来源,例如红果短剧注明 Xanerix 的真果鉴。

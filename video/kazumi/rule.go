@@ -19,6 +19,8 @@ import (
 	"io"
 	"regexp"
 	"strings"
+
+	"github.com/laincat/veneracat-core/attribution"
 )
 
 // Rule modes.
@@ -59,6 +61,13 @@ type Rule struct {
 	AntiCrawler AntiCrawler `json:"antiCrawlerConfig"`
 
 	Deprecated bool `json:"deprecated"`
+
+	// Author and Homepage are VeneraCat extensions; published Kazumi rules
+	// carry neither, and Kazumi ignores unknown fields, so rules that add
+	// them stay valid for Kazumi.
+	Author      json.RawMessage  `json:"author,omitempty"`
+	Homepage    json.RawMessage  `json:"homepage,omitempty"`
+	Attribution attribution.Info `json:"-"`
 }
 
 // APIRequest is a templated HTTP request. @name placeholders are replaced by
@@ -160,6 +169,7 @@ func Parse(data []byte) (*Rule, error) {
 	if r.Type == "" {
 		r.Type = "anime"
 	}
+	r.Attribution, _ = attribution.ParseJSON(r.Author, r.Homepage)
 	r.SearchMode = normalizeMode(r.SearchMode)
 	r.ChapterMode = normalizeMode(r.ChapterMode)
 	r.SearchAPI.applyDefaults()

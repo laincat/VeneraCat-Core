@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 
+	"github.com/laincat/veneracat-core/attribution"
 	"github.com/laincat/veneracat-core/host"
 )
 
@@ -180,6 +181,8 @@ type Info struct {
 	// Kind is "js", "kazumi-rule" or "builtin".
 	Kind    string `json:"kind"`
 	BaseURL string `json:"baseUrl,omitempty"`
+	// Attribution is who wrote the provider and where it is published.
+	Attribution attribution.Info `json:"attribution"`
 }
 
 // ErrNotFound means the site has no such item or episode.

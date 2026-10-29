@@ -392,3 +392,57 @@ func TestUnsafePlayResultsRejected(t *testing.T) {
 		t.Fatal("wrapper hid the Explorer interface")
 	}
 }
+
+func TestAttributionMerging(t *testing.T) {
+	r := newRegistry(t)
+	ctx := context.Background()
+	idx, err := subscription.ParseComic([]byte(`[
+	  {"name":"C","key":"c1","version":"1.0.0","fileName":"c.js","author":"Index Author","homepage":"https://index.test/c"}]`),
+		"https://h.test/index.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The script declares no attribution: the index fills it in.
+	rec, err := r.InstallFromComicIndex(ctx, "https://h.test/index.json", idx.Entries[0], comicV1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Attribution.Authors[0].Name != "Index Author" || rec.Attribution.Homepage != "https://index.test/c" {
+		t.Fatalf("index fallback = %+v", rec.Attribution)
+	}
+	// An update whose script declares an author wins over the index, and
+	// keeps the index homepage it does not override.
+	v2 := "class C extends ComicSource { name = 'C'; key = 'c1'; version = '1.1.0'; author = {name: 'Script Author', url: 'https://s.test'} }"
+	rec, err = r.Replace(ctx, "c1", TypeComic, v2, "", "https://h.test/index.json", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Attribution.Authors[0].Name != "Script Author" || rec.Attribution.Homepage != "https://index.test/c" {
+		t.Fatalf("after update = %+v", rec.Attribution)
+	}
+	// Built-ins credit the project they were rewritten from.
+	b, err := r.EnableBuiltin("builtin_hongguo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Attribution.Homepage != "https://github.com/Xanerix/guoapp" {
+		t.Fatalf("builtin attribution = %+v", b.Attribution)
+	}
+	// Missing attribution is reported, not rejected.
+	plain, err := r.Install(ctx, TypeKazumi, kazumiRule(t), "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noA, noH := plain.MissingAttribution(); !noA || !noH {
+		t.Fatalf("kazumi rule without attribution = %+v", plain.Attribution)
+	}
+	// Records round-trip through Restore with their attribution.
+	r2 := newRegistry(t)
+	if failed := r2.Restore(ctx, r.List()); len(failed) != 0 {
+		t.Fatal(failed)
+	}
+	got, _ := r2.Get("c1")
+	if got.Attribution.Authors[0].Name != "Script Author" || got.IndexAttribution.Authors[0].Name != "Index Author" {
+		t.Fatalf("restored = %+v / %+v", got.Attribution, got.IndexAttribution)
+	}
+}

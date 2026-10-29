@@ -276,8 +276,19 @@ func TestUIAndClipboardThroughJS(t *testing.T) {
 	if got != `[1,2,"typed","copied",7]` {
 		t.Fatal(got)
 	}
-	if len(ui.messages) != 1 || ui.messages[0] != "hello" {
-		t.Fatalf("messages = %v", ui.messages)
+	// showMessage is fire-and-forget on its own goroutine; wait for it.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		ui.mu.Lock()
+		msgs := append([]string(nil), ui.messages...)
+		ui.mu.Unlock()
+		if len(msgs) == 1 && msgs[0] == "hello" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("messages = %v", msgs)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	// Without a handler the call fails instead of pretending.
 	r2 := newRT(t, Options{}, nil)

@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/laincat/veneracat-core/attribution"
 	"github.com/laincat/veneracat-core/challenge"
 	"github.com/laincat/veneracat-core/host"
 	"github.com/laincat/veneracat-core/video"
@@ -47,6 +48,14 @@ const (
 	maxPage       = 500
 	maxAttempts   = 3
 )
+
+// Attribution credits the behaviour this provider was rewritten from: the
+// web provider of 真果鉴 by Xanerix (GPL-3.0). The App-only signing, device
+// registration and DRM key code of that project is not included.
+var Attribution = attribution.Info{
+	Authors:  []attribution.Author{{Name: "Xanerix", URL: "https://github.com/Xanerix"}, {Name: "VeneraCat Core"}},
+	Homepage: "https://github.com/Xanerix/guoapp",
+}
 
 var numericID = regexp.MustCompile(`^[0-9]{1,32}$`)
 
@@ -80,7 +89,8 @@ func New(t host.Transport) *Provider {
 
 // Info implements video.Provider.
 func (p *Provider) Info() video.Info {
-	return video.Info{Key: Key, Name: "红果短剧", Kind: "builtin", Version: "0.1.0", BaseURL: p.base()}
+	return video.Info{Key: Key, Name: "红果短剧", Kind: "builtin", Version: "0.1.0", BaseURL: p.base(),
+		Attribution: Attribution}
 }
 
 // Partition isolates the provider's cookies and clearance.

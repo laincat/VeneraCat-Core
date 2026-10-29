@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/MoeForge/moejs"
+	"github.com/laincat/veneracat-core/attribution"
 	"github.com/laincat/veneracat-core/comic/version"
 )
 
@@ -43,6 +44,12 @@ type Meta struct {
 	// for video sources.
 	MinAppVersion string `json:"minAppVersion,omitempty"`
 	URL           string `json:"url,omitempty"`
+	// Attribution comes from the class fields author and homepage. Both are
+	// optional; official sources declare neither.
+	Attribution attribution.Info `json:"attribution"`
+	// Warnings are problems with optional metadata that did not block the
+	// load (for example an author URL that is not http(s)).
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // LoadError is a source that cannot be installed.
@@ -122,19 +129,23 @@ func (r *Runtime) LoadSource(ctx context.Context, source string) (Meta, error) {
 	// private, as with the official loader.
 	wrapped := "(function(){\n" + strings.ReplaceAll(source, "\r\n", "\n") +
 		"\n;globalThis.__vcPending = new " + class + "();})();" +
-		"(function(s){return {name:s.name,key:s.key,version:s.version,minAppVersion:s." + minField + ",url:s.url};})(globalThis.__vcPending)"
+		"(function(s){return {name:s.name,key:s.key,version:s.version,minAppVersion:s." + minField + ",url:s.url," +
+		"author:s.author===undefined?null:s.author,homepage:s.homepage===undefined?null:s.homepage};})(globalThis.__vcPending)"
 	raw, err := evalOn(ctx, e, wrapped)
 	if err != nil {
 		return Meta{}, fmt.Errorf("js: source failed to evaluate: %w", err)
 	}
 	var m struct {
 		Name, Key, Version, MinAppVersion, URL any
+		Author                                 json.RawMessage
+		Homepage                               json.RawMessage
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return Meta{}, err
 	}
 	meta := Meta{Kind: kind, Name: anyText(m.Name), Key: anyText(m.Key), Version: anyText(m.Version),
 		MinAppVersion: anyText(m.MinAppVersion), URL: anyText(m.URL)}
+	meta.Attribution, meta.Warnings = attribution.ParseJSON(m.Author, m.Homepage)
 	if err := r.validate(meta); err != nil {
 		return Meta{}, err
 	}

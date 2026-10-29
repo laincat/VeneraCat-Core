@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/laincat/veneracat-core/attribution"
 	"github.com/laincat/veneracat-core/comic/version"
 )
 
@@ -28,6 +29,9 @@ type Entry struct {
 	URL           string `json:"url"` // always absolute after Parse
 	MinAppVersion string `json:"minAppVersion,omitempty"`
 	Description   string `json:"description,omitempty"`
+	// Attribution from optional "author" and "homepage" fields. It is the
+	// fallback for what the script itself declares.
+	Attribution attribution.Info `json:"attribution"`
 }
 
 // Problem is an entry that was skipped. Community indexes are hand-edited,
@@ -80,6 +84,7 @@ func ParseComic(data []byte, indexURL string) (*ComicIndex, error) {
 		}
 		e := Entry{Name: field(m, "name"), Key: field(m, "key"), Version: field(m, "version"),
 			FileName: field(m, "fileName"), MinAppVersion: field(m, "minAppVersion"), Description: field(m, "description")}
+		e.Attribution, _ = attribution.Parse(m["author"], m["homepage"])
 		problem := func(reason string) {
 			idx.Problems = append(idx.Problems, Problem{Index: i, Key: e.Key, Reason: reason})
 		}

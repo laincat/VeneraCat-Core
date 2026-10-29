@@ -302,3 +302,18 @@ func TestCancelReachesHost(t *testing.T) {
 	}
 	t.Fatal("cancelling the call did not reach Host.CancelHTTP")
 }
+
+func TestPluginsJSONCarriesAttribution(t *testing.T) {
+	c := newCore(t, &fakeHost{data: map[string]string{}})
+	src := "class A extends ComicSource { name = 'A'; key = 'a1'; version = '1'; author = 'Alice'; homepage = 'https://a.test' }"
+	if _, err := c.Install(0, "comic", src, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	out, err := c.Plugins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"attribution":{"authors":[{"name":"Alice"}],"homepage":"https://a.test"}`) {
+		t.Fatalf("plugins JSON = %s", out)
+	}
+}

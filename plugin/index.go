@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/laincat/veneracat-core/attribution"
 	"github.com/laincat/veneracat-core/subscription"
 )
 
@@ -27,19 +28,19 @@ func (r *Registry) InstallFromVideoIndex(ctx context.Context, indexURL string, e
 	if err != nil {
 		return nil, err
 	}
-	return r.installExpecting(ctx, entry.Key, typ, body, entry.URL, indexURL, entry.SHA256)
+	return r.installExpecting(ctx, entry.Key, typ, body, entry.URL, indexURL, entry.SHA256, entry.Attribution)
 }
 
 // InstallFromComicIndex installs an entry of a comic index.json. body is the
 // downloaded script. The script's key must equal the entry's key.
 func (r *Registry) InstallFromComicIndex(ctx context.Context, indexURL string, entry subscription.Entry, body string) (*Record, error) {
-	return r.installExpecting(ctx, entry.Key, TypeComic, body, entry.URL, indexURL, "")
+	return r.installExpecting(ctx, entry.Key, TypeComic, body, entry.URL, indexURL, "", entry.Attribution)
 }
 
 // installExpecting installs body only if it declares wantKey. The check and
 // the install happen under the operation lock, so a mismatching plugin is
 // never visible in the registry.
-func (r *Registry) installExpecting(ctx context.Context, wantKey string, typ Type, body, origin, indexURL, sha string) (*Record, error) {
+func (r *Registry) installExpecting(ctx context.Context, wantKey string, typ Type, body, origin, indexURL, sha string, indexAttr attribution.Info) (*Record, error) {
 	r.op.Lock()
 	defer r.op.Unlock()
 	sum := digest(body)
@@ -63,8 +64,9 @@ func (r *Registry) installExpecting(ctx context.Context, wantKey string, typ Typ
 		r.deactivate(ctx, a)
 		return nil, fmt.Errorf("%w: %s", ErrExists, a.key)
 	}
-	rec := &Record{Type: typ, Key: a.key, Name: a.name, Version: a.version, Body: body, SHA256: sum,
-		Origin: origin, IndexURL: indexURL, Enabled: true}
+	rec := &Record{Type: typ, Key: a.key, Body: body, SHA256: sum, Origin: origin, IndexURL: indexURL,
+		Enabled: true, IndexAttribution: indexAttr}
+	a.apply(rec)
 	r.publish(rec, a.provider)
 	return clone(rec), nil
 }

@@ -18,6 +18,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/laincat/veneracat-core/attribution"
 )
 
 // SchemaID is the required value of "$schema". It is a plain identifier, not
@@ -35,11 +37,14 @@ const (
 
 // Index is a parsed vcvideo.json.
 type Index struct {
-	Schema      string   `json:"$schema"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Homepage    string   `json:"homepage,omitempty"`
-	Plugins     []Plugin `json:"plugins"`
+	Schema      string          `json:"$schema"`
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	Homepage    string          `json:"homepage,omitempty"`
+	Author      json.RawMessage `json:"author,omitempty"`
+	Plugins     []Plugin        `json:"plugins"`
+	// Attribution of the index maintainer (author, homepage), filled by Parse.
+	Attribution attribution.Info `json:"attribution"`
 }
 
 // Plugin is one entry of an index.
@@ -57,6 +62,11 @@ type Plugin struct {
 	Description    string   `json:"description,omitempty"`
 	Tags           []string `json:"tags,omitempty"`
 	Deprecated     bool     `json:"deprecated,omitempty"`
+	// Author and Homepage of the plugin, optional. A plugin's own
+	// declaration takes precedence over these.
+	Author      json.RawMessage  `json:"author,omitempty"`
+	Homepage    string           `json:"homepage,omitempty"`
+	Attribution attribution.Info `json:"attribution"`
 }
 
 var (
@@ -89,6 +99,9 @@ func Parse(data []byte, indexURL string) (*Index, error) {
 	if err != nil {
 		return nil, fmt.Errorf("vcvideo: invalid index URL: %w", err)
 	}
+	homepage, _ := json.Marshal(idx.Homepage)
+	idx.Attribution, _ = attribution.ParseJSON(idx.Author, homepage)
+	idx.Homepage = idx.Attribution.Homepage
 	seen := map[string]bool{}
 	for i := range idx.Plugins {
 		p := &idx.Plugins[i]
@@ -120,6 +133,9 @@ func Parse(data []byte, indexURL string) (*Index, error) {
 			return nil, fmt.Errorf("%s: url must be http(s) without credentials", where)
 		}
 		p.URL = abs.String()
+		ph, _ := json.Marshal(p.Homepage)
+		p.Attribution, _ = attribution.ParseJSON(p.Author, ph)
+		p.Homepage = p.Attribution.Homepage
 	}
 	return &idx, nil
 }

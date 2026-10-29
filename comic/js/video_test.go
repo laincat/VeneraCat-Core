@@ -205,3 +205,36 @@ func TestVideoProviderAdapter(t *testing.T) {
 		t.Fatal("comic source returned as video provider")
 	}
 }
+
+func TestAttributionFromScripts(t *testing.T) {
+	r := newRT(t, Options{}, nil)
+	ctx := context.Background()
+	comic := `class A extends ComicSource { name = 'A'; key = 'attr_comic'; version = '1'
+	  author = [{name: 'Alice', url: 'https://github.com/alice'}, 'Bob']
+	  homepage = 'https://github.com/alice/sources' }`
+	meta, err := r.LoadSource(ctx, comic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := meta.Attribution
+	if len(a.Authors) != 2 || a.Authors[0].URL != "https://github.com/alice" || a.Authors[1].Name != "Bob" || a.Homepage != "https://github.com/alice/sources" {
+		t.Fatalf("comic attribution = %+v", a)
+	}
+	video := `class V extends VideoSource { name = 'V'; key = 'attr_video'; version = '1'
+	  author = 'Carol'; homepage = 'javascript:alert(1)' }`
+	meta, err = r.LoadSource(ctx, video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.Attribution.Authors[0].Name != "Carol" || meta.Attribution.Homepage != "" || len(meta.Warnings) != 1 {
+		t.Fatalf("video attribution = %+v %v", meta.Attribution, meta.Warnings)
+	}
+	// Official sources declare neither: both are reported missing, the load succeeds.
+	meta, err = r.LoadSource(ctx, miniSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noAuthor, noHome := meta.Attribution.Missing(); !noAuthor || !noHome {
+		t.Fatalf("official source attribution = %+v", meta.Attribution)
+	}
+}
