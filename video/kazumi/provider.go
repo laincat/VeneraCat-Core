@@ -9,13 +9,14 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/laincat/veneracat-core/challenge"
 	"github.com/laincat/veneracat-core/host"
 	"github.com/laincat/veneracat-core/video"
-	"golang.org/x/net/html"
 )
 
 // MaxBody bounds a page Core will parse.
@@ -169,19 +170,57 @@ func (p *Provider) xpathSearchRequest(keyword string) (*host.Request, error) {
 	if !r.UsePost {
 		return p.baseRequest("GET", raw, true), nil
 	}
-	form := u.Query()
+	form := orderedForm(u.RawQuery)
 	u.RawQuery = ""
 	req := p.baseRequest("POST", u.String(), true)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Body = []byte(form.Encode())
+	req.Body = []byte(form)
 	return req, nil
+}
+
+// orderedForm turns a raw query string into a form body without reordering
+// the fields: some sites sign or validate fields in the order the rule wrote
+// them. A repeated key keeps its first position and its last value.
+func orderedForm(rawQuery string) string {
+	type pair struct{ k, v string }
+	var pairs []pair
+	at := map[string]int{}
+	for _, part := range strings.Split(rawQuery, "&") {
+		if part == "" {
+			continue
+		}
+		k, v, _ := strings.Cut(part, "=")
+		dk, err1 := url.QueryUnescape(k)
+		dv, err2 := url.QueryUnescape(v)
+		if err1 != nil || err2 != nil {
+			dk, dv = k, v
+		}
+		if i, ok := at[dk]; ok {
+			pairs[i].v = dv
+			continue
+		}
+		at[dk] = len(pairs)
+		pairs = append(pairs, pair{dk, dv})
+	}
+	var b strings.Builder
+	for i, kv := range pairs {
+		if i > 0 {
+			b.WriteByte('&')
+		}
+		b.WriteString(url.QueryEscape(kv.k))
+		b.WriteByte('=')
+		b.WriteString(url.QueryEscape(kv.v))
+	}
+	return b.String()
 }
 
 var placeholder = regexp.MustCompile(`(^|[^A-Za-z0-9_])@([A-Za-z_][A-Za-z0-9_]*)`)
 var exactPlaceholder = regexp.MustCompile(`^@([A-Za-z_][A-Za-z0-9_]*)$`)
 
 // render replaces @name placeholders. A placeholder directly after a letter,
-// digit or underscore is literal text (e.g. an e-mail address).
+// digit or underscore is literal text (an e-mail address, or the second
+// placeholder of "@a@b"), like Kazumi's (?<![A-Za-z0-9_])@name. With encode,
+// values are percent-encoded like Dart's Uri.encodeComponent.
 func render(tpl string, vars map[string]any, encode bool) (string, error) {
 	var missing string
 	out := placeholder.ReplaceAllStringFunc(tpl, func(m string) string {
@@ -191,10 +230,9 @@ func render(tpl string, vars map[string]any, encode bool) (string, error) {
 			missing = sub[2]
 			return m
 		}
-		s := stringValue(v)
+		s := valueString(v)
 		if encode {
-			s = url.QueryEscape(s)
-			s = strings.ReplaceAll(s, "+", "%20")
+			s = encodeComponent(s)
 		}
 		return sub[1] + s
 	})
@@ -202,6 +240,36 @@ func render(tpl string, vars map[string]any, encode bool) (string, error) {
 		return "", fmt.Errorf("missing template variable @%s", missing)
 	}
 	return out, nil
+}
+
+// encodeComponent percent-encodes like Dart's Uri.encodeComponent: every
+// byte except A-Z a-z 0-9 - _ . ! ~ * ' ( ) is escaped, so a space is %20 and
+// "/", "?", "&", "=", "+" are escaped too. (url.QueryEscape differs on
+// ! * ' ( ) and url.PathEscape leaves / ? & = alone.)
+func encodeComponent(s string) string {
+	const hex = "0123456789ABCDEF"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', strings.IndexByte("-_.!~*'()", c) >= 0:
+			b.WriteByte(c)
+		default:
+			b.WriteByte('%')
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&15])
+		}
+	}
+	return b.String()
+}
+
+// valueString converts a template value to text. Unlike stringValue it does
+// not trim strings: Kazumi sends a keyword or ID exactly as given.
+func valueString(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return stringValue(v)
 }
 
 // renderValue keeps the JSON type of an exact "@name" value and renders
@@ -241,6 +309,17 @@ func renderValue(v any, vars map[string]any) (any, error) {
 	return v, nil
 }
 
+// sortedKeys returns the keys of m in order, so requests built from rule maps
+// do not depend on Go's random map iteration.
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 func (p *Provider) apiRequest(cfg APIRequest, vars map[string]any) (*host.Request, error) {
 	name := p.Rule.Name
 	u, err := render(strings.TrimSpace(cfg.URL), vars, true)
@@ -253,18 +332,18 @@ func (p *Provider) apiRequest(cfg APIRequest, vars map[string]any) (*host.Reques
 	}
 	if len(cfg.Query) > 0 {
 		q := parsed.Query()
-		for k, v := range cfg.Query {
-			rv, err := renderValue(v, vars)
+		for _, k := range sortedKeys(cfg.Query) {
+			rv, err := renderValue(cfg.Query[k], vars)
 			if err != nil {
 				return nil, fmt.Errorf("kazumi: %s: %w", name, err)
 			}
-			q.Set(k, stringValue(rv))
+			q.Set(k, valueString(rv))
 		}
 		parsed.RawQuery = q.Encode()
 	}
 	req := p.baseRequest(cfg.Method, parsed.String(), true)
-	for k, v := range cfg.Headers {
-		rv, err := renderValue(v, vars)
+	for _, k := range sortedKeys(cfg.Headers) {
+		rv, err := renderValue(cfg.Headers[k], vars)
 		if err != nil {
 			return nil, fmt.Errorf("kazumi: %s: %w", name, err)
 		}
@@ -274,7 +353,7 @@ func (p *Provider) apiRequest(cfg APIRequest, vars map[string]any) (*host.Reques
 				delete(req.Header, existing)
 			}
 		}
-		req.Header.Set(k, stringValue(rv))
+		req.Header.Set(k, valueString(rv))
 	}
 	if cfg.Method == "POST" && cfg.BodyType != "none" && len(cfg.Body) > 0 {
 		var raw any
@@ -297,7 +376,7 @@ func (p *Provider) apiRequest(cfg APIRequest, vars map[string]any) (*host.Reques
 			form := url.Values{}
 			if m, ok := body.(map[string]any); ok {
 				for k, v := range m {
-					form.Set(k, stringValue(v))
+					form.Set(k, valueString(v))
 				}
 			}
 			req.Body = []byte(form.Encode())
@@ -409,7 +488,17 @@ func (p *Provider) parseXPathSearch(body []byte) ([]video.Item, error) {
 	return items, nil
 }
 
-var whitespace = regexp.MustCompile(`\s+`)
+// stripSpace removes every whitespace character. Go's \s is ASCII only, but
+// Dart's matches the ideographic space U+3000, NBSP and BOM that Chinese
+// sites put inside episode titles.
+func stripSpace(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) && r != 0x85 || r == 0xFEFF {
+			return -1
+		}
+		return r
+	}, s)
+}
 
 func (p *Provider) parseXPathChapters(body []byte) ([]video.Line, error) {
 	r := p.Rule
@@ -433,7 +522,7 @@ func (p *Provider) parseXPathChapters(body []byte) ([]video.Line, error) {
 			if href == "" {
 				continue
 			}
-			title := whitespace.ReplaceAllString(nodeText(ep), "")
+			title := stripSpace(nodeText(ep))
 			if title == "" {
 				title = "第" + strconv.Itoa(i+1) + "集"
 			}
@@ -472,7 +561,7 @@ func (p *Provider) parseAPISearch(body []byte) ([]video.Item, error) {
 		}
 		if cfg.SourceTemplate != "" {
 			// Plain replacement: @source may follow a letter (/GV@source).
-			src = strings.ReplaceAll(cfg.SourceTemplate, "@source", url.PathEscape(src))
+			src = strings.ReplaceAll(cfg.SourceTemplate, "@source", encodeComponent(src))
 		}
 		items = append(items, video.Item{ID: src, Title: name})
 	}
@@ -641,12 +730,12 @@ func (p *Provider) episodeURL(root map[string]any, raw string, road, ep int) (st
 	}
 	if len(page.Query) > 0 {
 		q := u.Query()
-		for k, v := range page.Query {
-			rv, err := renderValue(v, vars)
+		for _, k := range sortedKeys(page.Query) {
+			rv, err := renderValue(page.Query[k], vars)
 			if err != nil {
 				return "", fmt.Errorf("kazumi: %s: %w", r.Name, err)
 			}
-			q.Set(k, stringValue(rv))
+			q.Set(k, valueString(rv))
 		}
 		u.RawQuery = q.Encode()
 	}
@@ -661,8 +750,10 @@ func isHTTPURL(s string) bool {
 }
 
 // NormalizeEpisodeURL resolves raw against base and canonicalises it so the
-// same episode always gets the same identity: same-host links take the
-// base's scheme, and trailing slashes of non-root paths are removed.
+// same episode always gets the same identity: the host is lower-cased,
+// same-host links take the base's scheme, trailing slashes of non-root paths
+// and an empty query are removed. A raw value that cannot be made absolute
+// is returned trimmed.
 func NormalizeEpisodeURL(base, raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -683,12 +774,16 @@ func NormalizeEpisodeURL(base, raw string) string {
 	default:
 		return raw
 	}
-	if validBase && isHTTP(b.Scheme) && isHTTP(res.Scheme) && res.Scheme != b.Scheme && res.Host == b.Host {
+	res.Host = strings.ToLower(res.Host)
+	if validBase && isHTTP(b.Scheme) && isHTTP(res.Scheme) && res.Scheme != b.Scheme && strings.EqualFold(res.Host, b.Host) {
 		res.Scheme = b.Scheme
 	}
 	for len(res.Path) > 1 && strings.HasSuffix(res.Path, "/") {
 		res.Path = strings.TrimSuffix(res.Path, "/")
-		res.RawPath = ""
+		res.RawPath = strings.TrimSuffix(res.RawPath, "/")
+	}
+	if res.RawQuery == "" {
+		res.ForceQuery = false
 	}
 	return res.String()
 }
@@ -702,6 +797,3 @@ func IsCaptcha(err error) bool {
 	var e *ErrCaptchaRequired
 	return errors.As(err, &e)
 }
-
-// ensure html import is used by parseHTML callers in this file.
-var _ = html.ElementNode

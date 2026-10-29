@@ -3,6 +3,8 @@ package kazumi
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -130,10 +132,16 @@ func (p path) read(doc any) []any {
 			switch x := v.(type) {
 			case map[string]any:
 				if s.wildcard {
-					// Object wildcard order is not defined by JSON; Kazumi
-					// rules only use [*] on arrays in practice.
-					for _, item := range x {
-						next = append(next, item)
+					// JSON objects are unordered and Go randomises map
+					// iteration, so visit keys in sorted order to make the
+					// result reproducible.
+					keys := make([]string, 0, len(x))
+					for k := range x {
+						keys = append(keys, k)
+					}
+					sort.Strings(keys)
+					for _, k := range keys {
+						next = append(next, x[k])
 					}
 				} else if !s.isIndex {
 					if item, ok := x[s.key]; ok {
@@ -211,10 +219,90 @@ func checkXPath(field, expr string) error {
 	if strings.TrimSpace(expr) == "" {
 		return fmt.Errorf("%s is empty", field)
 	}
-	if _, err := xpath.Compile(expr); err != nil {
+	if _, err := compileXPath(expr); err != nil {
 		return fmt.Errorf("%s: invalid XPath %q: %w", field, expr, err)
 	}
 	return nil
+}
+
+// attrOp matches Kazumi's CSS-like attribute operators, which are not XPath:
+// @a*='v' (contains), @a^='v' (starts with), @a$='v' (ends with) and
+// @a~='v' (space-separated word). The left side may also be text().
+var attrOp = regexp.MustCompile(`(@[A-Za-z_][\w:.-]*|text\(\s*\))\s*([*^$~])=\s*('[^']*'|"[^"]*")`)
+
+// compileXPath compiles a rule expression. It first rewrites the dialect
+// Kazumi's selector library accepts into standard XPath 1.0: the attribute
+// operators above, and "/" or "//" alone (which Kazumi evaluates to the
+// context node itself).
+func compileXPath(expr string) (*xpath.Expr, error) {
+	return xpath.Compile(rewriteXPath(expr))
+}
+
+func rewriteXPath(expr string) string {
+	if t := strings.TrimSpace(expr); t == "/" || t == "//" {
+		return "."
+	}
+	if !strings.ContainsAny(expr, "*^$~") {
+		return expr
+	}
+	quoted := quotedSpans(expr)
+	var b strings.Builder
+	last := 0
+	for _, m := range attrOp.FindAllStringSubmatchIndex(expr, -1) {
+		if inSpan(quoted, m[0]) {
+			continue
+		}
+		left, op, lit := expr[m[2]:m[3]], expr[m[4]:m[5]], expr[m[6]:m[7]]
+		var repl string
+		switch op {
+		case "*":
+			repl = "contains(" + left + "," + lit + ")"
+		case "^":
+			repl = "starts-with(" + left + "," + lit + ")"
+		case "$":
+			repl = "ends-with(" + left + "," + lit + ")"
+		default: // "~": the value is one of the space-separated words
+			word := lit[1 : len(lit)-1]
+			if strings.ContainsAny(word, " \t\r\n") {
+				repl = "false()"
+			} else {
+				repl = "contains(concat(' ', normalize-space(" + left + "), ' '), " + lit[:1] + " " + word + " " + lit[:1] + ")"
+			}
+		}
+		b.WriteString(expr[last:m[0]])
+		b.WriteString(repl)
+		last = m[1]
+	}
+	b.WriteString(expr[last:])
+	return b.String()
+}
+
+// quotedSpans returns the [start,end) byte ranges of quoted literals.
+func quotedSpans(s string) [][2]int {
+	var spans [][2]int
+	var quote byte
+	start := 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case quote != 0:
+			if c == quote {
+				spans = append(spans, [2]int{start, i + 1})
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote, start = c, i
+		}
+	}
+	return spans
+}
+
+func inSpan(spans [][2]int, pos int) bool {
+	for _, sp := range spans {
+		if pos >= sp[0] && pos < sp[1] {
+			return true
+		}
+	}
+	return false
 }
 
 func parseHTML(body []byte) (*html.Node, error) {
@@ -232,8 +320,7 @@ func parseHTML(body []byte) (*html.Node, error) {
 // document. We rewrite a leading "//" (and "/") to ".//" for non-document
 // contexts to keep published rules working.
 func queryAll(n *html.Node, expr string) ([]*html.Node, error) {
-	e := relativeTo(n, expr)
-	q, err := xpath.Compile(e)
+	q, err := compileXPath(relativeTo(n, expr))
 	if err != nil {
 		return nil, err
 	}

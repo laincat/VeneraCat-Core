@@ -13,8 +13,10 @@
 package kazumi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 )
@@ -137,8 +139,15 @@ type boolDefaults struct {
 // Parse decodes a rule and applies the format's defaults.
 func Parse(data []byte) (*Rule, error) {
 	var r Rule
-	if err := json.Unmarshal(data, &r); err != nil {
+	// UseNumber keeps numeric query, header and body values exact; float64
+	// would round an ID such as 12345678901234567890.
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&r); err != nil {
 		return nil, fmt.Errorf("kazumi: invalid rule JSON: %w", err)
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return nil, fmt.Errorf("kazumi: invalid rule JSON: trailing data")
 	}
 	var raw boolDefaults
 	_ = json.Unmarshal(data, &raw)
@@ -246,8 +255,8 @@ func (r *Rule) Validate() error {
 		if r.SearchURL == "" {
 			return fmt.Errorf("kazumi: %s: searchURL is required", r.Name)
 		}
-		for field, expr := range map[string]string{"searchList": r.SearchList, "searchName": r.SearchName, "searchResult": r.SearchResult} {
-			if err := checkXPath(field, expr); err != nil {
+		for _, f := range []struct{ field, expr string }{{"searchList", r.SearchList}, {"searchName", r.SearchName}, {"searchResult", r.SearchResult}} {
+			if err := checkXPath(f.field, f.expr); err != nil {
 				return fmt.Errorf("kazumi: %s: %w", r.Name, err)
 			}
 		}
@@ -268,8 +277,8 @@ func (r *Rule) Validate() error {
 		return fmt.Errorf("kazumi: %s: %w", r.Name, err)
 	}
 	if r.ChapterMode == ModeXPath {
-		for field, expr := range map[string]string{"chapterRoads": r.ChapterRoads, "chapterResult": r.ChapterResult} {
-			if err := checkXPath(field, expr); err != nil {
+		for _, f := range []struct{ field, expr string }{{"chapterRoads", r.ChapterRoads}, {"chapterResult", r.ChapterResult}} {
+			if err := checkXPath(f.field, f.expr); err != nil {
 				return fmt.Errorf("kazumi: %s: %w", r.Name, err)
 			}
 		}
