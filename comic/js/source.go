@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/MoeForge/moejs"
+	"github.com/laincat/veneracat-core/comic/version"
 )
 
 // Meta describes a loaded source.
@@ -124,32 +125,11 @@ func (r *Runtime) validate(m Meta) error {
 	}
 	if m.MinAppVersion != "" {
 		app := strings.SplitN(r.svc.Env.AppVersion, "-", 2)[0]
-		if newer(m.MinAppVersion, app) {
+		if version.Newer(m.MinAppVersion, app) {
 			return &LoadError{fmt.Sprintf("minAppVersion %s is required", m.MinAppVersion)}
 		}
 	}
 	return nil
-}
-
-// newer reports whether a is a higher version than b, comparing up to three
-// numeric parts; missing or non-numeric parts count as zero.
-func newer(a, b string) bool {
-	pa, pb := parts(a), parts(b)
-	for i := 0; i < 3; i++ {
-		if pa[i] != pb[i] {
-			return pa[i] > pb[i]
-		}
-	}
-	return false
-}
-
-func parts(v string) [3]int {
-	var out [3]int
-	for i, s := range strings.SplitN(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".", 3) {
-		n, _ := strconv.Atoi(strings.TrimFunc(s, func(r rune) bool { return r < '0' || r > '9' }))
-		out[i] = n
-	}
-	return out
 }
 
 // Unload removes a source from the engine.
