@@ -190,10 +190,10 @@ func (r *Runtime) storage(method string, msg map[string]any) (moejs.Value, error
 	return moejs.Undefined(), nil
 }
 
-// settingDefault reads ComicSource.sources[key].settings[sk].default. It
+// settingDefault reads <Base>.sources[key].settings[sk].default. It
 // runs on the loop because sendMessage does.
 func (r *Runtime) settingDefault(key, sk string) (moejs.Value, bool) {
-	src := "(function(k,s){var o=ComicSource.sources[k];if(!o)return undefined;" +
+	src := "(function(k,s){var o=" + r.registryOf(key) + "[k];if(!o)return undefined;" +
 		"var st=o.settings;if(!st||!st[s])return undefined;return st[s]['default'];})(" +
 		strconv.Quote(key) + "," + strconv.Quote(sk) + ")"
 	script, err := moejs.CompileScript("<setting>", src)

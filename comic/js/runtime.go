@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/MoeForge/moejs"
@@ -25,6 +26,9 @@ import (
 
 //go:embed init.js
 var defaultInit string
+
+//go:embed video-prelude.js
+var videoPrelude string
 
 // ErrClosed is returned after Close.
 var ErrClosed = errors.New("js: runtime closed")
@@ -44,7 +48,9 @@ type Runtime struct {
 	// activeKey is the source whose call is running. It is read and written
 	// on the loop only.
 	activeKey string
-	// sources records loaded source keys (guarded by mu).
+	// sources records loaded source keys. smu guards it; it is separate
+	// from mu because host functions read it while an Eval holds mu.
+	smu     sync.Mutex
 	sources map[string]Meta
 
 	mu     sync.Mutex // serialises Eval and guards closed
@@ -93,6 +99,17 @@ func New(opts Options, svc Services) (*Runtime, error) {
 	}
 	if _, err := r.rt.RunScript(init); err != nil {
 		return nil, fmt.Errorf("js: init script: %w", err)
+	}
+	// The VideoSource prelude builds on init.js globals. Custom init scripts
+	// (tests) that do not define them skip it.
+	if opts.InitScript == defaultInit {
+		vp, err := moejs.CompileScript("<video-prelude>", videoPrelude)
+		if err != nil {
+			return nil, fmt.Errorf("js: video prelude: %w", err)
+		}
+		if _, err := r.rt.RunScript(vp); err != nil {
+			return nil, fmt.Errorf("js: video prelude: %w", err)
+		}
 	}
 	if err := loop.Start(); err != nil {
 		return nil, err
@@ -221,6 +238,11 @@ func toJSON(rt *moejs.Runtime, v moejs.Value) (json.RawMessage, error) {
 		return json.RawMessage("null"), nil
 	}
 	out, err := rt.AppendJSON(nil, v)
+	if err != nil && strings.Contains(err.Error(), "BigInt") {
+		// Standard JSON cannot write BigInt. Results cross to Go as JSON
+		// text, so write BigInts as exact integer literals instead.
+		out, err = bigIntJSON(rt, v)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +250,43 @@ func toJSON(rt *moejs.Runtime, v moejs.Value) (json.RawMessage, error) {
 		return json.RawMessage("null"), nil
 	}
 	return out, nil
+}
+
+// bigIntJSON serialises v with BigInts written as bare integer literals. It
+// marks them with a sentinel during JSON.stringify and strips the quotes.
+func bigIntJSON(rt *moejs.Runtime, v moejs.Value) (json.RawMessage, error) {
+	fn, err := moejs.CompileScript("<bigint-json>", `(function(v){return JSON.stringify(v,function(k,x){return typeof x==="bigint"?"\u0000vcbig:"+x.toString():x;});})`)
+	if err != nil {
+		return nil, err
+	}
+	f, err := rt.RunScript(fn)
+	if err != nil {
+		return nil, err
+	}
+	s, err := rt.CallFunction(f, moejs.Undefined(), v)
+	if err != nil {
+		return nil, err
+	}
+	text := s.String()
+	// JSON.stringify escapes U+0000 as \u0000 inside the string literal.
+	quoted := `"\u0000vcbig:`
+	var b strings.Builder
+	for {
+		i := strings.Index(text, quoted)
+		if i < 0 {
+			b.WriteString(text)
+			break
+		}
+		b.WriteString(text[:i])
+		rest := text[i+len(quoted):]
+		j := strings.IndexByte(rest, '"')
+		if j < 0 {
+			return nil, errors.New("js: malformed BigInt serialisation")
+		}
+		b.WriteString(rest[:j])
+		text = rest[j+1:]
+	}
+	return json.RawMessage(b.String()), nil
 }
 
 // ScriptError is a value a script threw or a promise rejected with.
