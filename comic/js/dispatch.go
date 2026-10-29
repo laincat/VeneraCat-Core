@@ -50,7 +50,7 @@ func (r *Runtime) sendMessage(realm *moejs.Realm, _ moejs.Value, args []moejs.Va
 	case "image":
 		return r.image(realm, msg)
 	case "load_data", "save_data", "delete_data", "load_setting", "isLogged":
-		return r.storage(method, msg)
+		return r.storage(method, msg, moejs.Arg(args, 0))
 	case "getLocale":
 		return moejs.String(r.svc.Env.Locale), nil
 	case "getPlatform":
@@ -143,7 +143,7 @@ func (r *Runtime) image(realm *moejs.Realm, msg map[string]any) (moejs.Value, er
 	return toValue(realm, out)
 }
 
-func (r *Runtime) storage(method string, msg map[string]any) (moejs.Value, error) {
+func (r *Runtime) storage(method string, msg map[string]any, arg moejs.Value) (moejs.Value, error) {
 	st := r.svc.Storage
 	key := str(msg["key"])
 	if st == nil {
@@ -166,9 +166,14 @@ func (r *Runtime) storage(method string, msg map[string]any) (moejs.Value, error
 		if dk == "setting" {
 			return moejs.Undefined(), errors.New("setting is not allowed to be saved")
 		}
-		raw, err := jsonOf(msg["data"])
-		if err != nil {
-			return moejs.Undefined(), err
+		// Serialise the JavaScript value itself: it keeps the script's key
+		// order and writes BigInts as exact integers. A Go map would sort
+		// the keys.
+		raw := json.RawMessage("null")
+		if data, err := r.rt.Get(arg, "data"); err == nil && !data.IsUndefined() {
+			if raw, err = toJSON(r.rt, data); err != nil {
+				return moejs.Undefined(), err
+			}
 		}
 		return moejs.Undefined(), st.SaveData(key, dk, raw)
 	case "delete_data":
@@ -205,19 +210,6 @@ func (r *Runtime) settingDefault(key, sk string) (moejs.Value, bool) {
 		return moejs.Undefined(), false
 	}
 	return v, true
-}
-
-// jsonOf encodes a value from ToGoStrict as JSON text. ToGoStrict gives
-// int64 for integral numbers and *big.Int for BigInt, so integers stay exact.
-func jsonOf(v any) (json.RawMessage, error) {
-	if v == nil {
-		return json.RawMessage("null"), nil
-	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	return b, nil
 }
 
 // toValue converts host results. []byte becomes an ArrayBuffer.
