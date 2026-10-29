@@ -1,5 +1,7 @@
 # sendMessage 接口规格(Go 版 Core 与 init.js 重写依据)
 
+[English](SENDMESSAGE-SPEC.en.md) | 简体中文
+
 日期:2026-10-29。来源:官方 `venera-app/venera_core@50711c98`
 (`lib/src/comic_source/init_js.dart` SHA-256 `f037d902…ada94`,以及同目录
 `js_engine.dart` 的 `_messageReceiver` / `_convert` / `handleHtmlCallback` /
@@ -143,7 +145,7 @@ Cookie 存储与匹配归客户端;Core 只做信封校验。
 **官方缺陷(必须保留兼容):** JS 辅助函数 `HtmlNode.toElement()` 发送的是 **`node_toElement`**(驼峰),
 而 Dart 只处理 **`node_to_element`**(下划线)。所以官方这个 API 实际返回 null(落入 `return null`)。
 旧 Core 已把两种拼写都当作别名。Go 版:**两种都接受**。
-另一个缺口:`ComicSource` 以外的未知 `function` 官方静默返回 null;Go 版建议抛错,并记录偏差。
+另一个缺口:`html` 消息中未知的 `function`,官方静默返回 null。Core 默认保持这一行为;`html.Store` 开启 `Strict` 时改为报错。
 
 Go 实现:`golang.org/x/net/html` + `github.com/andybalholm/cascadia`(已验证可 `go get`)。
 注意 Dart `html` 包与 x/net/html 在**畸形 HTML 的容错树**和 `.text` 对 `<script>/<style>` 的处理上可能有差异,
@@ -223,7 +225,7 @@ Go 版:Core 提供**纯内存位图**(RGBA)和这组操作;图片解码/编码�
 
 ## 必须逐字保持的接口(兼容红线)
 
-1. 全局名与方法名:见上表 `names()` 的完整列表(Convert 22 个、HtmlElement 属性 12 个等)。
+1. 全局名与方法名:完整列表见测试 `comic/js/init_surface_test.go`(Convert 22 个方法、HtmlElement 12 个属性等)。
 2. 消息字典字段名,尤其是官方拼写不一致处:`http_method`、`data_key`、`setting_key`、`isEncode`、`isString`、`blockSize`、`node_toElement`。
 3. 数据类构造器的**参数名**(解构参数):`Comic({id,title,subtitle,subTitle,cover,tags,description,maxPage,language,favoriteId,stars})`,
    `ComicDetails` 里 `subtitle ?? subTitle` 的取值顺序,`Comment` 字段等。
@@ -246,7 +248,7 @@ Go 版:Core 提供**纯内存位图**(RGBA)和这组操作;图片解码/编码�
 
 1. 由**一个人/一个会话**只读本规格 + Dart 处理端的行为,写 `init.js`;写的过程**不打开官方 `init_js.dart` 的 JS 文本**。
 2. 用**现有真实 legacy 源**和 `fixtures/v1/persisted-source.js` 做验收:全局名缺失会直接 `ReferenceError`。
-3. 加一个**反射测试**:枚举新 `init.js` 暴露的全局和方法名,与本规格第 7 节名字表比对。
+3. 加一个**反射测试**:枚举新 `init.js` 暴露的全局和方法名,与 `comic/js/init_surface_test.go` 中的名字表比对。
 4. 对比官方与新实现对同一组消息的返回(差分测试),差异必须落在上表"怪癖"列。
 
 ## 许可证

@@ -1,29 +1,26 @@
-# comic/js 隔离重构(2026-10-29)
+# JavaScript 隔离
+
+[English](JS-ISOLATION.en.md) | 简体中文
+
+设计记录,2026-10-29。
 
 ## 问题
 
-审查与复现确认:所有源共用一个 MoeJS runtime,分区来自全局 `activeKey`,存储
-key 来自脚本自报的 `msg.key`。一个源可以在构造函数里读取另一个源的 Cookie 和
-存储数据(复现:`TestCrossSourceIsolation`)。`activeKey` 在 `await` 之后也可能
-已经变成别的源。并发 `LoadSource` 共享 `globalThis.__vcPending`。
+审查发现并经复现确认:所有源共用一个 MoeJS 运行时,Cookie 和验证分区取自全局变量 `activeKey`,存储 key 取自脚本自己写在消息里的 `key` 字段。因此一个源可以读取另一个源的 Cookie 和存储数据,在构造函数里就能做到(回归测试:`TestCrossSourceIsolation`)。此外,`await` 之后 `activeKey` 可能已经属于别的源;并发调用 `LoadSource` 时还会共用 `globalThis.__vcPending`。
 
-## 方案:每个源一个 engine
+## 方案:每个源一个引擎
 
-- `Runtime` 变成**管理者**,持有 `map[key]*engine`。每个 `engine` 有自己的
-  `moejs.Runtime`、event loop、`html.Store`、`image.Store`,固定绑定一个 key。
-- `sendMessage` 是 engine 的方法:分区、存储、设置一律用 **engine 绑定的 key**,
-  忽略消息里的 `key` 字段。
-- `LoadSource` 先在**新建的临时 engine** 里求值并读元数据,校验通过后才以该 key
-  注册;失败直接关闭临时 engine。临时 engine 求值期间的网络和存储请求使用
-  `pending:` 分区和只读空存储,不会碰到任何已安装源的数据。
-- 公开 API(`New`、`LoadSource`、`Call`、`Has`、`Unload`、`Sources`、`Eval`、
-  `VideoProvider`、`Close`)保持签名不变;`Eval` 在一个不属于任何源的
-  "global" engine 上运行(测试与调试用)。
-- `runAs`/`activeKey` 删除。
+- `Runtime` 改为管理者,持有 `map[key]*engine`。每个 `engine` 有自己的 `moejs.Runtime`、事件循环、`html.Store` 和 `image.Store`,并绑定一个 key。
+- `sendMessage` 是引擎的方法。分区、存储和设置一律使用引擎绑定的 key,忽略消息里的 `key` 字段。
+- `LoadSource` 先在一个新的、未绑定的引擎中执行脚本并读取元数据,校验通过后才按 key 注册;失败则关闭该引擎。未绑定期间,网络请求使用独立分区,存储是内存中的临时区,碰不到任何已安装源的数据。注册成功后,加载期间写入的数据会复制到正式存储。
+- 公开接口(`New`、`LoadSource`、`Call`、`Has`、`Unload`、`Sources`、`Eval`、`VideoProvider`、`Close`)签名不变。`Eval` 在一个不属于任何源的"global"引擎上运行,用于测试和调试。
+- 删除了 `runAs` 和 `activeKey`。
 
-## 一并修复(审查发现)
+开销:每个源约 0.9 毫秒加载、112 KiB 内存(Windows 实测)。
 
-- UI 回调在 loop 上同步触发时自锁:回调改为在 loop 上异步投递,不阻塞等待。
-- `Close` 先 `cancel()` 再取锁,避免等待超时。
-- `http` 使用调用的 context 而不是 runtime 的 context,`Cancel(callID)` 能生效。
-- 视频 Play 结果:校验 URL 协议(只允许 http/https)与 header 名值。
+## 一并修复的审查问题
+
+- UI 回调在事件循环上同步触发时会自锁;现在客户端的 UI 处理函数不在事件循环上运行。
+- `Close` 先取消宿主工作再加锁,不必等到超时。
+- 脚本发起的 `http` 使用调用的 context,而不是运行时的 context,`Cancel(callID)` 能传到客户端。
+- 视频播放结果经过校验:只允许 http(s) 地址,请求头必须合法。
