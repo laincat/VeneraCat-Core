@@ -60,7 +60,7 @@ func TestVideoSourceLoadAndCall(t *testing.T) {
 		t.Fatalf("meta = %+v", meta)
 	}
 	// It is registered in VideoSource.sources only.
-	if got := eval(t, r, `[typeof VideoSource.sources.demo_anime, typeof ComicSource.sources.demo_anime]`); got != `["object","undefined"]` {
+	if got, _ := r.evalIn(ctx, "demo_anime", `[typeof VideoSource.sources.demo_anime, typeof ComicSource.sources.demo_anime]`); string(got) != `["object","undefined"]` {
 		t.Fatalf("registries = %s", got)
 	}
 	out, err := r.Call(ctx, "demo_anime", "search.load", "番", []any{}, 1)
@@ -98,10 +98,10 @@ func TestVideoSourceLoadAndCall(t *testing.T) {
 	if !strings.Contains(string(out), `"sniff":{"page":"https://anime.test/play/101/e2"`) {
 		t.Fatalf("sniff play = %s", out)
 	}
-	// Unload removes it from the video table.
+	// Unload removes the source and its engine.
 	r.Unload(ctx, "demo_anime")
-	if got := eval(t, r, `typeof VideoSource.sources.demo_anime`); got != `"undefined"` {
-		t.Fatalf("after unload = %s", got)
+	if _, err := r.Call(ctx, "demo_anime", "video.loadInfo", "1"); err == nil {
+		t.Fatal("unloaded source still callable")
 	}
 }
 
@@ -123,9 +123,9 @@ func TestVideoSourceRules(t *testing.T) {
 		t.Fatal("a comic source reused a video key")
 	}
 	// Video plugins have storage and settings like comic sources.
-	got := eval(t, r, `VideoSource.sources.demo_anime.saveData("k", 1); VideoSource.sources.demo_anime.loadData("k")`)
-	if got != "1" {
-		t.Fatalf("storage = %s", got)
+	got, err := r.evalIn(ctx, "demo_anime", `VideoSource.sources.demo_anime.saveData("k", 1); VideoSource.sources.demo_anime.loadData("k")`)
+	if err != nil || string(got) != "1" {
+		t.Fatalf("storage = %s, %v", got, err)
 	}
 }
 

@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"github.com/laincat/veneracat-core/comic/hostapi"
-	"github.com/laincat/veneracat-core/comic/html"
-	"github.com/laincat/veneracat-core/comic/image"
 	"github.com/laincat/veneracat-core/host"
 )
 
@@ -30,13 +28,12 @@ type Environment struct {
 	DefaultUA  string
 }
 
-// Services is what the client provides. Nil HTML and Image get fresh stores.
+// Services is what the client provides. Each source gets its own HTML and
+// image stores, so handles cannot cross sources.
 type Services struct {
 	Storage SourceStorage
 	Env     Environment
 	Log     func(level, title, content string)
-	HTML    *html.Store
-	Image   *image.Store
 	// Transport and Verifier serve the http method. When Verifier is set the
 	// runtime wraps Transport with Cloudflare handling.
 	Transport host.Transport

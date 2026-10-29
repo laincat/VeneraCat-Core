@@ -84,63 +84,91 @@ func classOf(source string) (string, Kind, error) {
 	return "", "", &LoadError{"no class extends ComicSource or VideoSource"}
 }
 
-// LoadSource evaluates a ComicSource or VideoSource script, validates its
-// metadata, registers it under <Base>.sources[key] and runs init(). Nothing
-// in the script runs before this call. Comic and video keys share one
+// LoadSource evaluates a ComicSource or VideoSource script in a fresh engine,
+// validates its metadata, registers it under <Base>.sources[key] and runs
+// init(). Nothing in the script runs before this call.
+//
+// The script first runs in an engine bound to no source: its constructor
+// can reach neither the cookies nor the storage of any installed source.
+// Only after the key is validated is that engine bound to the key; init()
+// then runs with the source's own storage. Comic and video keys share one
 // namespace, so a key identifies one plugin.
 func (r *Runtime) LoadSource(ctx context.Context, source string) (Meta, error) {
+	r.loadMu.Lock()
+	defer r.loadMu.Unlock()
+	if r.isClosed() {
+		return Meta{}, ErrClosed
+	}
 	class, kind, err := classOf(source)
 	if err != nil {
 		return Meta{}, err
 	}
+	e, err := r.newEngine("", "pending", newScratchStorage())
+	if err != nil {
+		return Meta{}, err
+	}
+	e.kind = kind
+	keep := false
+	defer func() {
+		if !keep {
+			e.close()
+		}
+	}()
 	minField := "minAppVersion"
 	if kind == KindVideo {
 		minField = "minCoreVersion"
 	}
 	// The script runs inside a function so its top-level declarations stay
-	// private, as with the official loader. The instance is returned and
-	// kept in a temporary global until it is validated.
+	// private, as with the official loader.
 	wrapped := "(function(){\n" + strings.ReplaceAll(source, "\r\n", "\n") +
 		"\n;globalThis.__vcPending = new " + class + "();})();" +
 		"(function(s){return {name:s.name,key:s.key,version:s.version,minAppVersion:s." + minField + ",url:s.url};})(globalThis.__vcPending)"
-	raw, err := r.Eval(ctx, wrapped)
+	raw, err := evalOn(ctx, e, wrapped)
 	if err != nil {
-		r.dropPending(ctx)
 		return Meta{}, fmt.Errorf("js: source failed to evaluate: %w", err)
 	}
 	var m struct {
 		Name, Key, Version, MinAppVersion, URL any
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
-		r.dropPending(ctx)
 		return Meta{}, err
 	}
 	meta := Meta{Kind: kind, Name: anyText(m.Name), Key: anyText(m.Key), Version: anyText(m.Version),
 		MinAppVersion: anyText(m.MinAppVersion), URL: anyText(m.URL)}
 	if err := r.validate(meta); err != nil {
-		r.dropPending(ctx)
 		return Meta{}, err
 	}
+	// Bind the engine to its key. From here on messages use the source's
+	// partition and storage; writes made while loading are kept.
+	scratch := e.storage.(*scratchStorage)
+	if err := scratch.flush(r.svc.Storage, meta.Key); err != nil {
+		return Meta{}, err
+	}
+	e.key, e.partition, e.storage = meta.Key, "", r.svc.Storage
 	reg := "(function(k){" + kind.registry() + "[k]=globalThis.__vcPending;delete globalThis.__vcPending;" +
 		"var s=" + kind.registry() + "[k];return typeof s.init==='function';})(" + strconv.Quote(meta.Key) + ")"
-	hasInit, err := r.Eval(ctx, reg)
+	hasInit, err := evalOn(ctx, e, reg)
 	if err != nil {
 		return Meta{}, err
 	}
-	r.smu.Lock()
-	r.sources[meta.Key] = meta
-	r.smu.Unlock()
 	if string(hasInit) == "true" {
-		if _, err := r.Call(ctx, meta.Key, "init"); err != nil {
-			r.Unload(ctx, meta.Key)
+		if _, err := callOn(ctx, e, meta.Key, "init"); err != nil {
 			return Meta{}, fmt.Errorf("js: %s init failed: %w", meta.Key, err)
 		}
 	}
+	r.smu.Lock()
+	if r.closed {
+		r.smu.Unlock()
+		return Meta{}, ErrClosed
+	}
+	if _, dup := r.sources[meta.Key]; dup {
+		r.smu.Unlock()
+		return Meta{}, &LoadError{fmt.Sprintf("key(%s) already exists", meta.Key)}
+	}
+	r.sources[meta.Key], r.engines[meta.Key] = meta, e
+	r.smu.Unlock()
+	keep = true
 	return meta, nil
-}
-
-func (r *Runtime) dropPending(ctx context.Context) {
-	_, _ = r.Eval(ctx, "delete globalThis.__vcPending; null")
 }
 
 func (r *Runtime) validate(m Meta) error {
@@ -173,12 +201,16 @@ func (r *Runtime) validate(m Meta) error {
 	return nil
 }
 
-// Unload removes a source from the engine.
-func (r *Runtime) Unload(ctx context.Context, key string) {
-	_, _ = r.Eval(ctx, "delete "+r.registryOf(key)+"["+strconv.Quote(key)+"]; null")
+// Unload removes a source and closes its engine.
+func (r *Runtime) Unload(_ context.Context, key string) {
 	r.smu.Lock()
+	e := r.engines[key]
+	delete(r.engines, key)
 	delete(r.sources, key)
 	r.smu.Unlock()
+	if e != nil {
+		e.close()
+	}
 }
 
 // Sources lists loaded sources.
@@ -202,17 +234,29 @@ func (r *Runtime) Has(ctx context.Context, key, path string) (bool, error) {
 	if !pathPattern.MatchString(path) {
 		return false, fmt.Errorf("js: invalid path %q", path)
 	}
-	out, err := r.Eval(ctx, "(function(){try{var v="+r.registryOf(key)+"["+strconv.Quote(key)+"]."+path+
+	e, err := r.engine(key)
+	if err != nil {
+		return false, err
+	}
+	out, err := evalOn(ctx, e, "(function(){try{var v="+e.kind.registry()+"["+strconv.Quote(key)+"]."+path+
 		";return v!==null&&v!==undefined;}catch(e){return false;}})()")
 	return string(out) == "true", err
 }
 
-// Call invokes <Base>.sources[key].<path>(args...) with `this` bound to
-// the object that holds the function, awaits a promise result and returns
-// the result as JSON. Arguments are passed as JSON text, so json.Number and
+// Call invokes <Base>.sources[key].<path>(args...) with `this` bound to the
+// object that holds the function, awaits a promise result and returns the
+// result as JSON. Arguments are passed as JSON text, so json.Number and
 // json.RawMessage keep their exact digits. path is a dotted property path
 // such as "search.load" or "explore[0].load".
 func (r *Runtime) Call(ctx context.Context, key, path string, args ...any) (json.RawMessage, error) {
+	e, err := r.engine(key)
+	if err != nil {
+		return nil, err
+	}
+	return callOn(ctx, e, key, path, args...)
+}
+
+func callOn(ctx context.Context, e *engine, key, path string, args ...any) (json.RawMessage, error) {
 	if !pathPattern.MatchString(path) {
 		return nil, fmt.Errorf("js: invalid path %q", path)
 	}
@@ -223,25 +267,23 @@ func (r *Runtime) Call(ctx context.Context, key, path string, args ...any) (json
 	if args == nil {
 		argJSON = []byte("[]")
 	}
+	if !json.Valid(argJSON) {
+		return nil, errors.New("js: arguments are not valid JSON")
+	}
 	owner, name := path, ""
 	if i := strings.LastIndexAny(path, ".["); i >= 0 {
 		owner, name = path[:i], path[i:]
 	} else {
 		owner, name = "", "."+path
 	}
-	base := r.registryOf(key) + "[" + strconv.Quote(key) + "]"
-	holder := base
+	holder := e.kind.registry() + "[" + strconv.Quote(key) + "]"
 	if owner != "" {
-		holder = base + "." + owner
-	}
-	argVal, err := r.parseArgs(argJSON)
-	if err != nil {
-		return nil, err
+		holder += "." + owner
 	}
 	src := "(function(h){if(h===undefined||h===null)throw new Error('" + errNoFn + "');var f=h" + name +
 		";if(typeof f!=='function')throw new Error('" + errNoFn + "');return f.apply(h,globalThis.__vcArgs);})(" + holder + ")"
-	return r.runAs(ctx, key, func(rt *moejs.Runtime) (moejs.Value, error) {
-		v, err := rt.ParseJSON(argVal)
+	out, err := e.run(ctx, func(rt *moejs.Runtime) (moejs.Value, error) {
+		v, err := rt.ParseJSON(argJSON)
 		if err != nil {
 			return moejs.Undefined(), err
 		}
@@ -254,29 +296,13 @@ func (r *Runtime) Call(ctx context.Context, key, path string, args ...any) (json
 		}
 		return rt.RunScript(script)
 	})
-}
-
-const errNoFn = "__vc_no_function__"
-
-func (r *Runtime) parseArgs(b []byte) ([]byte, error) {
-	if !json.Valid(b) {
-		return nil, errors.New("js: arguments are not valid JSON")
-	}
-	return b, nil
-}
-
-// runAs is run with activeKey set to key for the duration of the call, so
-// http and cookie messages use that source's partition.
-func (r *Runtime) runAs(ctx context.Context, key string, fn func(*moejs.Runtime) (moejs.Value, error)) (json.RawMessage, error) {
-	out, err := r.run(ctx, func(rt *moejs.Runtime) (moejs.Value, error) {
-		r.activeKey = key
-		return fn(rt)
-	})
 	if err != nil && strings.Contains(err.Error(), errNoFn) {
 		return nil, ErrNoFunction
 	}
 	return out, err
 }
+
+const errNoFn = "__vc_no_function__"
 
 func anyText(v any) string {
 	switch x := v.(type) {
@@ -295,16 +321,3 @@ func anyText(v any) string {
 // CoreVersion is the VeneraCat Core API level video plugins compare their
 // minCoreVersion against.
 const CoreVersion = "1.0.0"
-
-// registryOf returns the JavaScript source table holding key. Unknown keys
-// (for example during init(), before registration completes) default to
-// the comic table, matching the official behaviour.
-func (r *Runtime) registryOf(key string) string {
-	r.smu.Lock()
-	m, ok := r.sources[key]
-	r.smu.Unlock()
-	if ok {
-		return m.Kind.registry()
-	}
-	return KindComic.registry()
-}

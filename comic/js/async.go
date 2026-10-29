@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/MoeForge/moejs"
-	"github.com/MoeForge/moejs/engine"
+	moengine "github.com/MoeForge/moejs/engine"
 	"github.com/laincat/veneracat-core/comic/hostapi"
 )
 
@@ -15,18 +15,18 @@ import (
 
 // delay returns a promise that resolves after the given milliseconds. A
 // Close cancels pending delays.
-func (r *Runtime) delay(msg map[string]any) (moejs.Value, error) {
+func (e *engine) delay(msg map[string]any) (moejs.Value, error) {
 	ms := num(msg["time"], 0)
 	if ms < 0 {
 		ms = 0
 	}
-	p, settle := r.loop.NewPromise()
+	p, settle := e.loop.NewPromise()
 	go func() {
 		t := time.NewTimer(time.Duration(ms * float64(time.Millisecond)))
 		defer t.Stop()
 		select {
 		case <-t.C:
-		case <-r.ctx.Done():
+		case <-e.ctx.Done():
 		}
 		settle(func(*moejs.Runtime) (moejs.Value, error) { return moejs.Undefined(), nil })
 	}()
@@ -39,7 +39,7 @@ func (r *Runtime) delay(msg map[string]any) (moejs.Value, error) {
 // {status, headers, body, error}. Network failures never reject: like the
 // official host they come back in the error field, and the init.js helper
 // throws them.
-func (r *Runtime) http(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
+func (e *engine) http(msg map[string]any) (moejs.Value, error) {
 	hm := hostapi.HTTPMessage{
 		Method: str(msg["http_method"]),
 		URL:    str(msg["url"]),
@@ -49,13 +49,13 @@ func (r *Runtime) http(realm *moejs.Realm, msg map[string]any) (moejs.Value, err
 	if h, ok := msg["headers"].(map[string]any); ok {
 		hm.Headers = h
 	}
-	if e, ok := msg["extra"].(map[string]any); ok {
-		hm.Extra = e
+	if x, ok := msg["extra"].(map[string]any); ok {
+		hm.Extra = x
 	}
-	key := r.currentKey(realm)
-	p, settle := r.loop.NewPromise()
+	key := e.partitionKey()
+	p, settle := e.loop.NewPromise()
 	go func() {
-		res := hostapi.DoHTTP(r.ctx, r.transport, key, hm, r.svc.Env.DefaultUA)
+		res := hostapi.DoHTTP(e.ctx, e.mgr.transport, key, hm, e.mgr.svc.Env.DefaultUA)
 		settle(func(rt *moejs.Runtime) (moejs.Value, error) { return httpValue(rt, res) })
 	}()
 	return p, nil
@@ -80,21 +80,21 @@ func httpValue(rt *moejs.Runtime, res hostapi.HTTPResult) (moejs.Value, error) {
 	return rt.FromGo(out)
 }
 
-// currentKey is the source key the script is acting for. The legacy
-// protocol does not send it with http, so the runtime tracks the source
-// whose call is running (see Call). Requests outside a source call share
-// the "global" partition.
-func (r *Runtime) currentKey(*moejs.Realm) string {
-	if r.activeKey != "" {
-		return r.activeKey
+// partitionKey is the key hostapi turns into this engine's cookie and
+// clearance partition ("comic:" + key). Engines without a source use keys
+// containing ':', which no source key can (keys are [A-Za-z0-9_]+), so they
+// never share a partition with an installed source.
+func (e *engine) partitionKey() string {
+	if e.key != "" {
+		return e.key
 	}
-	return "global"
+	return ":" + e.partition
 }
 
 // --- cookie ---------------------------------------------------------------------
 
-func (r *Runtime) cookie(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
-	if r.svc.Cookies == nil {
+func (e *engine) cookie(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
+	if e.mgr.svc.Cookies == nil {
 		return moejs.Undefined(), errors.New("cookie storage is not available")
 	}
 	cm := hostapi.CookieMessage{Function: str(msg["function"]), URL: str(msg["url"])}
@@ -105,7 +105,7 @@ func (r *Runtime) cookie(realm *moejs.Realm, msg map[string]any) (moejs.Value, e
 			}
 		}
 	}
-	out, err := hostapi.DoCookie(r.svc.Cookies, r.currentKey(realm), cm)
+	out, err := hostapi.DoCookie(e.mgr.svc.Cookies, e.partitionKey(), cm)
 	if err != nil {
 		return moejs.Undefined(), err
 	}
@@ -124,7 +124,7 @@ func (r *Runtime) cookie(realm *moejs.Realm, msg map[string]any) (moejs.Value, e
 // compute evaluates `(function)` in this runtime on a microtask and calls it
 // with args. The official host documents an "engine pool" but runs the
 // function in the same engine; so do we.
-func (r *Runtime) compute(msg map[string]any) (moejs.Value, error) {
+func (e *engine) compute(msg map[string]any) (moejs.Value, error) {
 	src, ok := msg["function"].(string)
 	if !ok {
 		return moejs.Undefined(), errors.New("Function must be a string")
@@ -137,7 +137,7 @@ func (r *Runtime) compute(msg map[string]any) (moejs.Value, error) {
 		}
 		args = list
 	}
-	p, settle := r.loop.NewPromise()
+	p, settle := e.loop.NewPromise()
 	settle(func(rt *moejs.Runtime) (moejs.Value, error) {
 		script, err := moejs.CompileScript("<compute>", "("+src+")")
 		if err != nil {
@@ -197,33 +197,49 @@ type Clipboard interface {
 
 var errNoUI = errors.New("No JavaScript UI handler provided")
 
-func (r *Runtime) ui(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
-	h := r.svc.UI
+// ui serves the UI messages. The client's handler is never called on the
+// event loop: a handler that invokes a script callback synchronously (for
+// example onCancel inside CancelLoading) would otherwise wait for the loop
+// it is blocking. Methods with no result are fire-and-forget; showLoading
+// waits for its id off the loop.
+func (e *engine) ui(msg map[string]any) (moejs.Value, error) {
+	h := e.mgr.svc.UI
 	if h == nil {
 		return moejs.Undefined(), errNoUI
 	}
 	switch fn := str(msg["function"]); fn {
 	case "showMessage":
 		if m := str(msg["message"]); m != "" {
-			h.ShowMessage(m)
+			go h.ShowMessage(m)
 		}
 		return moejs.Undefined(), nil
 	case "launchUrl":
 		if u := str(msg["url"]); u != "" {
-			h.LaunchURL(u)
+			go h.LaunchURL(u)
 		}
 		return moejs.Undefined(), nil
 	case "cancelLoading":
 		if id, ok := msg["id"].(int64); ok {
-			h.CancelLoading(int(id))
+			go h.CancelLoading(int(id))
 		}
 		return moejs.Undefined(), nil
 	case "showLoading":
 		var onCancel func()
 		if f, ok := jsFunc(msg["onCancel"]); ok {
-			onCancel = func() { _ = r.callback(f, nil) }
+			onCancel = func() { e.post(f, nil) }
 		}
-		return moejs.Int(int64(h.ShowLoading(onCancel))), nil
+		// The legacy API returns the id synchronously. Wait for the handler
+		// off the loop, bounded so a stuck handler cannot freeze the engine.
+		ch := make(chan int, 1)
+		go func() { ch <- h.ShowLoading(onCancel) }()
+		select {
+		case id := <-ch:
+			return moejs.Int(int64(id)), nil
+		case <-time.After(5 * time.Second):
+			return moejs.Undefined(), errors.New("UI handler did not return a loading id")
+		case <-e.ctx.Done():
+			return moejs.Undefined(), ErrClosed
+		}
 	case "showDialog":
 		var actions []DialogAction
 		if list, ok := msg["actions"].([]any); ok {
@@ -241,11 +257,11 @@ func (r *Runtime) ui(realm *moejs.Realm, msg map[string]any) (moejs.Value, error
 					style = "text"
 				}
 				actions = append(actions, DialogAction{Text: str(m["text"]), Style: style,
-					Invoke: func() error { return r.callback(f, nil) }})
+					Invoke: func() error { return e.callback(f, nil) }})
 			}
 		}
 		title, content := str(msg["title"]), str(msg["content"])
-		return r.async(func() (any, error) { return nil, h.ShowDialog(title, content, actions) })
+		return e.async(func() (any, error) { return nil, h.ShowDialog(title, content, actions) })
 	case "showInputDialog":
 		title, ok := msg["title"].(string)
 		if !ok {
@@ -255,7 +271,7 @@ func (r *Runtime) ui(realm *moejs.Realm, msg map[string]any) (moejs.Value, error
 		if f, ok := jsFunc(msg["validator"]); ok {
 			validate = func(text string) string {
 				var out string
-				_ = r.callbackResult(f, []any{text}, func(rt *moejs.Runtime, v moejs.Value) {
+				_ = e.callbackResult(f, []any{text}, func(rt *moejs.Runtime, v moejs.Value) {
 					if !v.IsNullish() {
 						out = v.String()
 					}
@@ -264,7 +280,7 @@ func (r *Runtime) ui(realm *moejs.Realm, msg map[string]any) (moejs.Value, error
 			}
 		}
 		image := str(msg["image"])
-		return r.async(func() (any, error) {
+		return e.async(func() (any, error) {
 			s, err := h.ShowInputDialog(title, image, validate)
 			if s == nil {
 				return nil, err
@@ -291,7 +307,7 @@ func (r *Runtime) ui(realm *moejs.Realm, msg map[string]any) (moejs.Value, error
 			i := int(v)
 			initial = &i
 		}
-		return r.async(func() (any, error) {
+		return e.async(func() (any, error) {
 			i, err := h.ShowSelectDialog(title, options, initial)
 			if i == nil {
 				return nil, err
@@ -303,24 +319,24 @@ func (r *Runtime) ui(realm *moejs.Realm, msg map[string]any) (moejs.Value, error
 	}
 }
 
-func (r *Runtime) clipboard(method string, msg map[string]any) (moejs.Value, error) {
-	c := r.svc.Clipboard
+func (e *engine) clipboard(method string, msg map[string]any) (moejs.Value, error) {
+	c := e.mgr.svc.Clipboard
 	if c == nil {
 		return moejs.Undefined(), errors.New("No JavaScript UI handler provided for method: " + method)
 	}
 	if method == "setClipboard" {
 		text := str(msg["text"])
-		return r.async(func() (any, error) { return nil, c.SetText(text) })
+		return e.async(func() (any, error) { return nil, c.SetText(text) })
 	}
-	return r.async(func() (any, error) {
+	return e.async(func() (any, error) {
 		s, err := c.Text()
 		return s, err
 	})
 }
 
 // async runs work off the loop and returns a promise of its result.
-func (r *Runtime) async(work func() (any, error)) (moejs.Value, error) {
-	p, settle := r.loop.NewPromise()
+func (e *engine) async(work func() (any, error)) (moejs.Value, error) {
+	p, settle := e.loop.NewPromise()
 	go func() {
 		v, err := work()
 		settle(func(rt *moejs.Runtime) (moejs.Value, error) {
@@ -337,36 +353,53 @@ func (r *Runtime) async(work func() (any, error)) (moejs.Value, error) {
 }
 
 // jsFunc recognises a function exported by ToGoStrict.
-func jsFunc(v any) (*engine.Object, bool) {
-	o, ok := v.(*engine.Object)
+func jsFunc(v any) (*moengine.Object, bool) {
+	o, ok := v.(*moengine.Object)
 	return o, ok && o != nil
 }
 
-// callback calls a script function from any goroutine and waits for it,
-// including a returned promise. It does not hold the Eval lock: callbacks
-// run while the call that created them may still be waiting.
-func (r *Runtime) callback(f *engine.Object, args []any) error {
-	return r.callbackResult(f, args, nil)
+// post schedules a script callback on the loop without waiting for it.
+func (e *engine) post(f *moengine.Object, args []any) {
+	e.loop.RunOnLoop(func(rt *moejs.Runtime) {
+		if vals, err := goValues(rt, args); err == nil {
+			_, _ = rt.CallFunction(moengine.ObjectValue(f), moejs.Undefined(), vals...)
+		}
+	})
 }
 
-func (r *Runtime) callbackResult(f *engine.Object, args []any, use func(*moejs.Runtime, moejs.Value)) error {
-	done := make(chan error, 1)
-	ok := r.loop.RunOnLoop(func(rt *moejs.Runtime) {
-		vals := make([]moejs.Value, len(args))
-		for i, a := range args {
-			v, err := rt.FromGo(a)
-			if err != nil {
-				done <- err
-				return
-			}
-			vals[i] = v
+// callback calls a script function and waits for it, including a returned
+// promise. It must not be called on the loop goroutine; UI handlers run on
+// their own goroutines (see ui).
+func (e *engine) callback(f *moengine.Object, args []any) error {
+	return e.callbackResult(f, args, nil)
+}
+
+func goValues(rt *moejs.Runtime, args []any) ([]moejs.Value, error) {
+	vals := make([]moejs.Value, len(args))
+	for i, a := range args {
+		v, err := rt.FromGo(a)
+		if err != nil {
+			return nil, err
 		}
-		res, err := rt.CallFunction(engine.ObjectValue(f), moejs.Undefined(), vals...)
+		vals[i] = v
+	}
+	return vals, nil
+}
+
+func (e *engine) callbackResult(f *moengine.Object, args []any, use func(*moejs.Runtime, moejs.Value)) error {
+	done := make(chan error, 1)
+	ok := e.loop.RunOnLoop(func(rt *moejs.Runtime) {
+		vals, err := goValues(rt, args)
 		if err != nil {
 			done <- err
 			return
 		}
-		r.settle(rt, res, func(raw json.RawMessage, err error) {
+		res, err := rt.CallFunction(moengine.ObjectValue(f), moejs.Undefined(), vals...)
+		if err != nil {
+			done <- err
+			return
+		}
+		settle(rt, res, func(raw json.RawMessage, err error) {
 			if err == nil && use != nil {
 				v, perr := rt.ParseJSON(raw)
 				if perr == nil {
@@ -382,7 +415,7 @@ func (r *Runtime) callbackResult(f *engine.Object, args []any, use func(*moejs.R
 	select {
 	case err := <-done:
 		return err
-	case <-r.ctx.Done():
+	case <-e.ctx.Done():
 		return ErrClosed
 	}
 }

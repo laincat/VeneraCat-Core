@@ -117,39 +117,50 @@ func TestImageThroughJS(t *testing.T) {
 func TestStorageRules(t *testing.T) {
 	st := newMem()
 	r := newRT(t, Options{}, st)
-	eval(t, r, `class S extends ComicSource { key = "s1"; settings = {mode: {default: "grid"}} }
-		ComicSource.sources.s1 = new S(); null`)
+	ctx := context.Background()
+	if _, err := r.LoadSource(ctx, `class S extends ComicSource { name = "S"; key = "s1"; version = "1"; settings = {mode: {default: "grid"}} }`); err != nil {
+		t.Fatal(err)
+	}
+	in := func(src string) string {
+		t.Helper()
+		out, err := r.evalIn(ctx, "s1", src)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		return string(out)
+	}
 	// Big integers survive a save/load round trip exactly.
-	eval(t, r, `ComicSource.sources.s1.saveData("big", {id: 12345678901234567890n}); null`)
+	in(`ComicSource.sources.s1.saveData("big", {id: 12345678901234567890n}); null`)
 	if got := string(st.data["s1/big"]); got != `{"id":12345678901234567890}` {
 		t.Fatalf("stored = %s", got)
 	}
-	if got := eval(t, r, `ComicSource.sources.s1.loadData("big").id === 12345678901234567890n`); got != "true" {
-		// JSON parses into a Number unless the engine keeps BigInt; accept exact text instead.
-		if got2 := eval(t, r, `String(ComicSource.sources.s1.loadData("big").id)`); !strings.Contains(got2, "1234567890123456") {
-			t.Fatalf("loaded = %s / %s", got, got2)
-		}
+	if got := in(`String(ComicSource.sources.s1.loadData("big").id)`); !strings.Contains(got, "1234567890123456") {
+		t.Fatalf("loaded = %s", got)
 	}
-	if _, err := r.Eval(context.Background(), `ComicSource.sources.s1.saveData("setting", 1)`); err == nil || !strings.Contains(err.Error(), "setting is not allowed") {
+	if _, err := r.evalIn(ctx, "s1", `ComicSource.sources.s1.saveData("setting", 1)`); err == nil || !strings.Contains(err.Error(), "setting is not allowed") {
 		t.Fatalf("setting save: %v", err)
 	}
-	if got := eval(t, r, `ComicSource.sources.s1.loadSetting("mode")`); got != `"grid"` {
+	if got := in(`ComicSource.sources.s1.loadSetting("mode")`); got != `"grid"` {
 		t.Fatalf("default setting = %s", got)
 	}
 	st.sets["s1/mode"] = json.RawMessage(`"list"`)
-	if got := eval(t, r, `ComicSource.sources.s1.loadSetting("mode")`); got != `"list"` {
+	if got := in(`ComicSource.sources.s1.loadSetting("mode")`); got != `"list"` {
 		t.Fatalf("stored setting = %s", got)
 	}
-	if _, err := r.Eval(context.Background(), `ComicSource.sources.s1.loadSetting("nope")`); err == nil || !strings.Contains(err.Error(), "Setting not found: nope") {
+	if _, err := r.evalIn(ctx, "s1", `ComicSource.sources.s1.loadSetting("nope")`); err == nil || !strings.Contains(err.Error(), "Setting not found: nope") {
 		t.Fatalf("missing setting: %v", err)
 	}
-	eval(t, r, `ComicSource.sources.s1.deleteData("big"); null`)
-	if got := eval(t, r, `ComicSource.sources.s1.loadData("big")`); got != "null" {
+	in(`ComicSource.sources.s1.deleteData("big"); null`)
+	if got := in(`ComicSource.sources.s1.loadData("big")`); got != "null" {
 		t.Fatalf("after delete = %s", got)
 	}
 	st.logged = true
-	if got := eval(t, r, `ComicSource.sources.s1.isLogged`); got != "true" {
+	if got := in(`ComicSource.sources.s1.isLogged`); got != "true" {
 		t.Fatalf("isLogged = %s", got)
+	}
+	// The global engine has no source storage.
+	if _, err := r.Eval(ctx, `sendMessage({method: "load_data", key: "s1", data_key: "x"})`); err == nil {
+		t.Fatal("global engine reached source storage")
 	}
 }
 

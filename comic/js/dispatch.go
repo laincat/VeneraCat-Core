@@ -15,9 +15,11 @@ import (
 	"github.com/laincat/veneracat-core/comic/image"
 )
 
-// sendMessage is the host function scripts call. It recovers panics so a
-// bug in a host method becomes a thrown Error instead of killing the loop.
-func (r *Runtime) sendMessage(realm *moejs.Realm, _ moejs.Value, args []moejs.Value) (res moejs.Value, err error) {
+// sendMessage is the host function scripts call. Every message is handled
+// for this engine's own source: a "key" field in the message is ignored. It
+// recovers panics so a bug in a host method becomes a thrown Error instead
+// of killing the loop.
+func (e *engine) sendMessage(realm *moejs.Realm, _ moejs.Value, args []moejs.Value) (res moejs.Value, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			res, err = moejs.Undefined(), fmt.Errorf("host panic: %v", p)
@@ -35,38 +37,39 @@ func (r *Runtime) sendMessage(realm *moejs.Realm, _ moejs.Value, args []moejs.Va
 	if hook := testHook; hook != nil {
 		hook(method)
 	}
+	svc := &e.mgr.svc
 	switch method {
 	case "uuid":
 		return moejs.String(uuid4()), nil
 	case "random":
 		return random(msg), nil
 	case "log":
-		r.svc.Log(str(msg["level"]), str(msg["title"]), str(msg["content"]))
+		svc.Log(str(msg["level"]), str(msg["title"]), str(msg["content"]))
 		return moejs.Undefined(), nil
 	case "convert":
-		return r.convert(realm, msg)
+		return e.convert(realm, msg)
 	case "html":
-		return r.html(realm, msg)
+		return e.htmlMsg(realm, msg)
 	case "image":
-		return r.image(realm, msg)
+		return e.imageMsg(realm, msg)
 	case "load_data", "save_data", "delete_data", "load_setting", "isLogged":
-		return r.storage(method, msg, moejs.Arg(args, 0))
+		return e.storageMsg(method, msg, moejs.Arg(args, 0))
 	case "getLocale":
-		return moejs.String(r.svc.Env.Locale), nil
+		return moejs.String(svc.Env.Locale), nil
 	case "getPlatform":
-		return moejs.String(r.svc.Env.Platform), nil
+		return moejs.String(svc.Env.Platform), nil
 	case "delay":
-		return r.delay(msg)
+		return e.delay(msg)
 	case "http":
-		return r.http(realm, msg)
+		return e.http(msg)
 	case "cookie":
-		return r.cookie(realm, msg)
+		return e.cookie(realm, msg)
 	case "compute":
-		return r.compute(msg)
+		return e.compute(msg)
 	case "UI":
-		return r.ui(realm, msg)
+		return e.ui(msg)
 	case "setClipboard", "getClipboard":
-		return r.clipboard(method, msg)
+		return e.clipboard(method, msg)
 	}
 	return moejs.Undefined(), fmt.Errorf("No JavaScript message handler provided for method: %s", method)
 }
@@ -94,7 +97,7 @@ func random(msg map[string]any) moejs.Value {
 	return moejs.Number(math.Trunc(v))
 }
 
-func (r *Runtime) convert(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
+func (e *engine) convert(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
 	m := convert.Message{
 		Type:      str(msg["type"]),
 		Value:     msg["value"],
@@ -108,14 +111,14 @@ func (r *Runtime) convert(realm *moejs.Realm, msg map[string]any) (moejs.Value, 
 	out, err := convert.Do(m)
 	if err != nil {
 		// Official behaviour: conversion failures are logged and yield null.
-		r.svc.Log("error", "JS Engine", "Failed to convert "+m.Type+": "+err.Error())
+		e.mgr.svc.Log("error", "JS Engine", "Failed to convert "+m.Type+": "+err.Error())
 		return moejs.Null(), nil
 	}
 	return toValue(realm, out)
 }
 
-func (r *Runtime) html(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
-	out, err := r.svc.HTML.Do(html.Message{
+func (e *engine) htmlMsg(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
+	out, err := e.html.Do(html.Message{
 		Function: str(msg["function"]),
 		Key:      int64(num(msg["key"], 0)),
 		Doc:      int64(num(msg["doc"], 0)),
@@ -129,9 +132,9 @@ func (r *Runtime) html(realm *moejs.Realm, msg map[string]any) (moejs.Value, err
 	return toValue(realm, out)
 }
 
-func (r *Runtime) image(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
+func (e *engine) imageMsg(realm *moejs.Realm, msg map[string]any) (moejs.Value, error) {
 	i := func(k string) int { return int(num(msg[k], 0)) }
-	out, err := r.svc.Image.Do(image.Message{
+	out, err := e.image.Do(image.Message{
 		Function: str(msg["function"]),
 		Key:      i("key"), Image: i("image"),
 		X: i("x"), Y: i("y"), Width: i("width"), Height: i("height"),
@@ -143,15 +146,19 @@ func (r *Runtime) image(realm *moejs.Realm, msg map[string]any) (moejs.Value, er
 	return toValue(realm, out)
 }
 
-func (r *Runtime) storage(method string, msg map[string]any, arg moejs.Value) (moejs.Value, error) {
-	st := r.svc.Storage
-	key := str(msg["key"])
+// storageMsg serves the storage messages for the engine's own key. Engines
+// without a source (the global engine and a source being loaded) have no
+// storage: reads return null and writes are kept in memory only, so a script
+// cannot touch installed sources' data before it is registered.
+func (e *engine) storageMsg(method string, msg map[string]any, arg moejs.Value) (moejs.Value, error) {
+	st := e.storage
 	if st == nil {
 		if method == "isLogged" {
 			return moejs.Bool(false), nil
 		}
 		return moejs.Undefined(), errors.New("source storage is not available")
 	}
+	key := e.key
 	switch method {
 	case "isLogged":
 		return moejs.Bool(st.IsLogged(key)), nil
@@ -160,7 +167,7 @@ func (r *Runtime) storage(method string, msg map[string]any, arg moejs.Value) (m
 		if err != nil || !ok {
 			return moejs.Null(), err
 		}
-		return r.rt.ParseJSON(raw)
+		return e.rt.ParseJSON(raw)
 	case "save_data":
 		dk := str(msg["data_key"])
 		if dk == "setting" {
@@ -170,8 +177,8 @@ func (r *Runtime) storage(method string, msg map[string]any, arg moejs.Value) (m
 		// order and writes BigInts as exact integers. A Go map would sort
 		// the keys.
 		raw := json.RawMessage("null")
-		if data, err := r.rt.Get(arg, "data"); err == nil && !data.IsUndefined() {
-			if raw, err = toJSON(r.rt, data); err != nil {
+		if data, err := e.rt.Get(arg, "data"); err == nil && !data.IsUndefined() {
+			if raw, err = toJSON(e.rt, data); err != nil {
 				return moejs.Undefined(), err
 			}
 		}
@@ -185,9 +192,9 @@ func (r *Runtime) storage(method string, msg map[string]any, arg moejs.Value) (m
 			return moejs.Undefined(), err
 		}
 		if ok {
-			return r.rt.ParseJSON(raw)
+			return e.rt.ParseJSON(raw)
 		}
-		if v, found := r.settingDefault(key, sk); found {
+		if v, found := e.settingDefault(sk); found {
 			return v, nil
 		}
 		return moejs.Undefined(), fmt.Errorf("Setting not found: %s", sk)
@@ -195,17 +202,17 @@ func (r *Runtime) storage(method string, msg map[string]any, arg moejs.Value) (m
 	return moejs.Undefined(), nil
 }
 
-// settingDefault reads <Base>.sources[key].settings[sk].default. It
-// runs on the loop because sendMessage does.
-func (r *Runtime) settingDefault(key, sk string) (moejs.Value, bool) {
-	src := "(function(k,s){var o=" + r.registryOf(key) + "[k];if(!o)return undefined;" +
-		"var st=o.settings;if(!st||!st[s])return undefined;return st[s]['default'];})(" +
-		strconv.Quote(key) + "," + strconv.Quote(sk) + ")"
+// settingDefault reads the declared default of a setting from the source
+// object registered in this engine (or the instance being loaded).
+func (e *engine) settingDefault(sk string) (moejs.Value, bool) {
+	src := "(function(s){var o=globalThis.__vcPending||" + e.kind.registry() + "[" + strconv.Quote(e.key) + "];" +
+		"if(!o)return undefined;var st=o.settings;if(!st||!st[s])return undefined;return st[s]['default'];})(" +
+		strconv.Quote(sk) + ")"
 	script, err := moejs.CompileScript("<setting>", src)
 	if err != nil {
 		return moejs.Undefined(), false
 	}
-	v, err := r.rt.RunScript(script)
+	v, err := e.rt.RunScript(script)
 	if err != nil || v.IsUndefined() {
 		return moejs.Undefined(), false
 	}

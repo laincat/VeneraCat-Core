@@ -162,8 +162,9 @@ func TestHTTPThroughJS(t *testing.T) {
 	if ua := reqs[0].Header.Get("User-Agent"); ua != "VC/1" {
 		t.Fatalf("default UA = %q", ua)
 	}
-	// Outside a source call requests use the global partition.
-	if reqs[0].Partition != "comic:global" {
+	// Outside a source requests use the global engine's own partition,
+	// which no source key can collide with.
+	if reqs[0].Partition != "comic::global" {
 		t.Fatalf("partition = %q", reqs[0].Partition)
 	}
 	// A transport failure surfaces as a thrown error from the helper.
