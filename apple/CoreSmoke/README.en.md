@@ -8,7 +8,7 @@ Links `build/VeneraCatCore.xcframework` (built by `scripts/mac-verify.sh`) and c
 cd apple/CoreSmoke
 swift test                       # macOS slice
 xcodebuild test -scheme CoreSmoke \
-  -destination 'platform=iOS Simulator,name=iPhone 16'   # iOS simulator slice
+  -destination 'platform=iOS Simulator,name=iPhone 17'   # iOS simulator slice
 ```
 
 The Swift names (`MobileHostProtocol`, `MobileNew`, method labels) follow the Objective-C header gobind generated on Windows; the first macOS build confirms them. If the compiler reports a different spelling, follow the generated `VeneraCatCore.framework/Headers/Mobile.objc.h`.

@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-ROOT_ALLOWED=".git .gitattributes .gitignore AGENTS.md AGENTS.en.md LICENSE README.md README.en.md go.mod go.sum
+ROOT_ALLOWED=".git .github .gitattributes .gitignore AGENTS.md AGENTS.en.md LICENSE README.md README.en.md go.mod go.sum
 apple attribution backup challenge comic docs host mobile plugin scripts subscription video build"
 
 fail=0

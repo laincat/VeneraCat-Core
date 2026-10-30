@@ -5,7 +5,7 @@
 //   cd apple/CoreSmoke
 //   swift test                                   # macOS slice
 //   xcodebuild test -scheme CoreSmoke \
-//     -destination 'platform=iOS Simulator,name=iPhone 16'   # iOS simulator slice
+//     -destination 'platform=iOS Simulator,name=iPhone 17'   # iOS simulator slice
 import PackageDescription
 
 let package = Package(
