@@ -4,6 +4,14 @@
 
 更新:2026-10-30。以下结论来自 Windows 本机,以及 GitHub Actions(Linux、Windows、macOS 26 + Xcode 26.6)。
 
+## Magpie 首块交付修复候选(2026-11-03)
+
+独立分支 `fix/magpie-first-chunk` 基于已发布 `b55c1a4`,修复插件 fetch 等正文结束才返回的问题。可选 `HeaderStreamer.DoStreamWithHead` 在响应头到达时兑现 fetch;mobile HostStream 可在 StreamOpen、首个带头块或独立头块中提供 status/headers/finalUrl,无需新增 gomobile 方法。旧宿主只在结束时给头仍兼容,其 fetch 仍延后。取消监听保留至正文结束,reader.cancel 会关闭实际请求;分块直接传递 Uint8Array,避免跨块中文/emoji 被逐块转字符串而损坏。结束与失败会释放流登记。
+
+修复前四组回归失败,包括首头/首块迟到、取消无法及时执行和跨块 UTF-8 乱码;修复后定向 race 与全套 22 包、564 PASS/0 FAIL/1 SKIP 通过,跳过为未设置 VC_WNACG_JS 的 TestRealSourceWnacg。真实 loopback 使用公开 mobile.Magpie、仓库供应商模板和 Go 客户端:在服务器扣住后续正文时 ChatNext 收到 first,取消三个阻塞阶段仍关闭对应连接,后续回答正常;同一脚本在 b55c1a4 上等待首段文字超时。日志 `E:/Temp/core-magpie-first-chunk-evidence/` 中的 `before.log`、`targeted.log`、`race-summary.json`、`loopback-old.log` 与 `loopback-fixed.log`。
+
+这是 Windows 本机 Core 候选证据,尚未发布、未做此候选跨平台/Apple CI,也未改两端 pin。当前 Swift CoreStreamHost 仍只在最终块交付响应头,需接入提前头部通知并经过 Mac 编译和真实 HTTP/UI 验收,不能据此声称 iOS 已流式。
+
 ## Magpie 聊天取消只停了句柄(2026-11-03)
 
 `2c9c83b` 上的真实缺口:`Magpie.ChatCancel` 只删掉会话句柄并取消聊天自己的上下文,而 `Instance.Chat` 发请求时用的是实例上下文。因此取消之后,阻塞中的整包 `Host.HTTP`、`StreamOpen` 与 `StreamNext` 都不会停止。原有 `TestMagpieChatCancelEndsIt` 只检查句柄消失,证明不了请求被关。
