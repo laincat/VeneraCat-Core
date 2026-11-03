@@ -430,11 +430,13 @@ func (in *Instance) hostFetchStream(_ *moejs.Realm, _ moejs.Value, args []moejs.
 			}
 		}
 		var head *Response
-		var err error
-		if early, ok := streamer.(HeaderStreamer); ok {
-			head, err = early.DoStreamWithHead(ctx, req, onHead, onChunk)
-		} else {
-			head, err = streamer.DoStream(ctx, req, onChunk)
+		err := ctx.Err()
+		if err == nil {
+			if early, ok := streamer.(HeaderStreamer); ok {
+				head, err = early.DoStreamWithHead(ctx, req, onHead, onChunk)
+			} else {
+				head, err = streamer.DoStream(ctx, req, onChunk)
+			}
 		}
 		if !headSent {
 			if head != nil || err == nil {
@@ -519,8 +521,12 @@ func (in *Instance) hostFetch(_ *moejs.Realm, _ moejs.Value, args []moejs.Value)
 	done := in.loop.Hold()
 	ctx, cancel := context.WithCancel(in.ctx)
 	in.mu.Lock()
+	_, reserved := in.pending[id]
 	in.pending[id] = cancel
 	in.mu.Unlock()
+	if !reserved {
+		cancel()
+	}
 	go func() {
 		defer done(nil)
 		defer func() {
@@ -529,7 +535,11 @@ func (in *Instance) hostFetch(_ *moejs.Realm, _ moejs.Value, args []moejs.Value)
 			delete(in.pending, id)
 			in.mu.Unlock()
 		}()
-		resp, err := in.host.Do(ctx, req)
+		var resp *Response
+		err := ctx.Err()
+		if err == nil {
+			resp, err = in.host.Do(ctx, req)
+		}
 		settle(func(rt *moejs.Runtime) (moejs.Value, error) {
 			if err != nil {
 				return rt.FromGo(map[string]any{"error": err.Error()})

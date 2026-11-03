@@ -4,6 +4,10 @@ English | [简体中文](STATUS.md)
 
 Updated 2026-10-30. Results come from the Windows development machine and from GitHub Actions (Linux, Windows, macOS 26 with Xcode 26.6).
 
+## Pre-aborted fetch no longer starts host requests (2026-11-03)
+
+An additional cancellation gap was reproduced on the first-chunk candidate: when AbortController was already aborted before fetch, the whole-response path still sent a request and resolved successfully; legacy streaming and early-header paths also entered the host. The fix preserves the cancelled reservation and checks context before invoking either host path. Regression tests cover all three host types: pre-aborted fetch rejects with zero host calls, while the next normal request on the same instance runs exactly once and succeeds. Before-fix failures: `E:/Temp/core-magpie-preabort/before.log`. Targeted race, go vet and the full race suite pass: 22 packages, 565 PASS/0 FAIL/1 SKIP; TestRealSourceWnacg remains skipped because VC_WNACG_JS is unset. Logs and summary.json are in that directory. This is local Windows fake-host evidence, not Swift/UI or real-provider acceptance; it is not published to Core main or client pins.
+
 ## Candidate Magpie first-chunk delivery fix (2026-11-03)
 
 Isolated branch `fix/magpie-first-chunk`, based on published `b55c1a4`, fixes plugin fetch waiting for body completion. Optional `HeaderStreamer.DoStreamWithHead` resolves fetch when response headers arrive. Mobile HostStream may provide status/headers/finalUrl in StreamOpen, the first body chunk, or a separate head-only chunk, without new gomobile methods. Legacy hosts supplying metadata only at completion remain compatible and retain delayed fetch timing. Abort listeners survive until the body ends and reader.cancel closes the actual request. Chunks are passed as Uint8Array bytes so split Chinese/emoji UTF-8 is not corrupted by per-chunk string conversion. End/error releases stream registration.
