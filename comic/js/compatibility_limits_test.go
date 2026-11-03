@@ -120,6 +120,8 @@ func TestCompatibilityTextDecoderIsUTF8Only(t *testing.T) {
 	for _, tc := range []struct{ name, script, want string }{
 		{"decode typed bytes", `Convert.decodeGbk(new Uint8Array([214,208,206,196]))`, `"中文"`},
 		{"decode array", `Convert.decodeGbk([214,208,206,196])`, `"中文"`},
+		{"invalid byte replacement", `Convert.decodeGbk(new Uint8Array([97,255,98]))`, `"a�b"`},
+		{"truncated sequence replacement", `Convert.decodeGbk(new Uint8Array([214]))`, `"�"`},
 		{"encode", `Array.from(new Uint8Array(Convert.encodeGbk("中文")))`, `[214,208,206,196]`},
 		{"unrepresentable character", `Convert.encodeGbk("🐾")`, `null`},
 		{"decode after failure", `Convert.decodeGbk([214,208])`, `"中"`},
