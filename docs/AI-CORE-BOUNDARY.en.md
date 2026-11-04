@@ -4,6 +4,10 @@ English | [简体中文](AI-CORE-BOUNDARY.md)
 
 This compares the user's new design with the earlier Core routing prototype to set implementation boundaries. This revision inspects code and changes documentation only; it adds no API, deletes no prototype and changes no client implementation. Desktop Nekophage continues to use the locally installed Magpie; this concerns independent execution inside the iOS app.
 
+## Current-state correction(2026-11-04)
+
+This document retains early design discussion; later not-yet-implemented phrases are historical,not current status. Standard aiapi/mobile bridges,three-protocol requests/streaming/errors/cancellation and the independent iOS entry exist with separately scoped evidence; the standard AI UI still presents whole responses. Generic extensions,strategy/middleware,complete Magpie support and the new optional service/image-enhancer host remain unfinished. See the[shared-source project](../../VeneraCat%20Sources/docs/ECOSYSTEM.en.md) for current reuse,exclusion and service-plugin plans. No engine replacement,Core pin change or whole Magpie internal Go application linkage to iOS occurred here.
+
 ## Recommendation
 
 Adopt standard APIs built in and extensions provided by plugins, while keeping execution mechanisms in Core. Core supplies protocols, the plugin host and extension entry points. Plugins implement routing policies, provider quota queries, content masking and related features. Standard OpenAI/Anthropic API-key calls must work without installing extension packages.
