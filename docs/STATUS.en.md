@@ -4,7 +4,7 @@ English | [简体中文](STATUS.md)
 
 ## Shared source collection consumer foundation (2026-11-04)
 
-Core parses `veneracat-source/1-draft`, preserves source and entry identities, resolves relative artifact URLs, reports platform/capability compatibility and verifies artifact size and SHA-256. Parsing performs no network access, installation or authorization; planned entries cannot contain installable artifacts. Windows targeted race, full race, vet and bilingual checks passed; the actual generated seven-entry collection and three artifacts parsed and verified. Client integration, subscription persistence, module execution and a new Core pin remain outstanding. Logs: `E:/Temp/nk-unified-consumer/`.
+Core parses `veneracat-source/1-draft`, preserves source and entry identities, resolves relative artifact URLs, reports platform/capability compatibility and verifies artifact size and SHA-256. Parsing performs no network access, installation or authorization; planned entries cannot contain installable artifacts. Windows targeted race, full race, vet and bilingual checks passed; the actual generated seven-entry collection and three artifacts parsed and verified. The gomobile JSON methods `ParseSourceCollection` and `VerifySourceArtifact` now expose compatibility and artifact verification to clients; targeted and full Windows race tests passed. Apple binding, client integration, subscription persistence, module execution and a new Core pin remain outstanding. Logs: `E:/Temp/nk-unified-consumer/`.
 
 ## Compile only the selected Magpie entry and reachable imports(local repair,2026-11-04)
 

@@ -4,7 +4,7 @@
 
 ## 统一源合集消费基础（2026-11-04）
 
-Core可解析 `veneracat-source/1-draft`，按源ID和条目ID保留身份、解析制品相对URL，依据客户端平台/能力报告兼容性，并验证制品大小与SHA-256。解析不会联网、安装或授权；计划条目不能携带可安装制品。Windows定向race、全仓race、vet与双语检查通过；实际生成的7条目合集及3份制品已通过解析和摘要验证。客户端接入、订阅持久化、模块执行及新Core pin仍待完成。日志见 `E:/Temp/nk-unified-consumer/`。
+Core可解析 `veneracat-source/1-draft`，按源ID和条目ID保留身份、解析制品相对URL，依据客户端平台/能力报告兼容性，并验证制品大小与SHA-256。解析不会联网、安装或授权；计划条目不能携带可安装制品。Windows定向race、全仓race、vet与双语检查通过；实际生成的7条目合集及3份制品已通过解析和摘要验证。现已增加gomobile JSON接口 `ParseSourceCollection` 与 `VerifySourceArtifact`，供客户端传入平台/能力并核对下载内容；Windows定向和全仓race通过。Apple绑定及客户端接线、订阅持久化、模块执行和新Core pin仍待完成。日志见 `E:/Temp/nk-unified-consumer/`。
 
 ## Magpie包只编译选中入口与可达依赖(2026-11-04,本地修复)
 
