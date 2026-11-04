@@ -266,6 +266,27 @@ final class CoreSmokeTests: XCTestCase {
         XCTAssertEqual(try call { core.searchOptions("t", error: $0) }, "[]")
     }
 
+    func testSharedSourceCollectionBridge() throws {
+        let core = try makeCore(FakeHost())
+        defer { try? core.close() }
+        let source = #"{"$schema":"veneracat-source/1-draft","id":"smoke","name":"Smoke","version":"1","entries":[{"id":"video","kind":"video-source","name":"Video","version":"1","status":"experimental","supports":{"platforms":["ios","macos"],"requiresCapabilities":["video-source.js"]},"artifact":{"url":"packages/video.js","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","bytes":3}}]}"#
+        let result = try call {
+            core.parseSourceCollection(source, sourceURL: "https://source.test/source.json",
+                                       platform: "ios", capabilitiesJSON: #"["video-source.js"]"#, error: $0)
+        }
+        XCTAssertTrue(result.contains("https://source.test/packages/video.js"), result)
+        XCTAssertTrue(result.contains(#""compatible":true"#), result)
+        let missing = try call {
+            core.parseSourceCollection(source, sourceURL: "https://source.test/source.json",
+                                       platform: "macos", capabilitiesJSON: "[]", error: $0)
+        }
+        XCTAssertTrue(missing.contains(#""missing":["video-source.js"]"#), missing)
+        let artifact = #"{"url":"https://source.test/packages/video.js","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","bytes":3}"#
+        try core.verifySourceArtifact(artifact, dataBase64: "YWJj")
+        XCTAssertThrowsError(try core.verifySourceArtifact(artifact, dataBase64: "YWJk"))
+        print("SMOKE shared source compatibility and artifact verification")
+    }
+
     func testEngineStartupCost() throws {
         let core = try makeCore(FakeHost())
         defer { try? core.close() }
