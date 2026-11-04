@@ -48,28 +48,24 @@ func Load(b *Bundle) (*Loader, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Compiling every entry candidate keeps the reported failures to the
-	// ones that matter, and the entry order is the host's.
-	var compiled []*moejs.Module
-	for _, name := range entries {
-		src, err := b.Read(name)
-		if err != nil {
-			return nil, err
-		}
-		if isTypeScript(name) {
-			return nil, fmt.Errorf("%w: %s is TypeScript, which this runtime does not parse", ErrUnsupportedSource, name)
-		}
-		m, err := moejs.Compile(name, string(src))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		compiled = append(compiled, m)
+	// Entries returns existing candidates in manifest priority order.
+	// Unused candidates can be authoring sources beside a published JS build;
+	// only the selected entry and its reachable imports belong to this load.
+	entryName := entries[0]
+	src, err := b.Read(entryName)
+	if err != nil {
+		return nil, err
 	}
-	// The last candidate that links cleanly is the entry; the first one that
-	// does is what Magpie loads, so stop there.
-	mods := map[string]*moejs.Module{entries[0]: compiled[0]}
-	entry, err := moejs.Link(compiled[0], func(ref moejs.Referrer, spec string) (*moejs.Module, error) {
-		from := entries[0]
+	if isTypeScript(entryName) {
+		return nil, fmt.Errorf("%w: %s is TypeScript, which this loader does not enable", ErrUnsupportedSource, entryName)
+	}
+	compiled, err := moejs.Compile(entryName, string(src))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", entryName, err)
+	}
+	mods := map[string]*moejs.Module{entryName: compiled}
+	entry, err := moejs.Link(compiled, func(ref moejs.Referrer, spec string) (*moejs.Module, error) {
+		from := entryName
 		if ref != nil {
 			from = ref.Name()
 		}
@@ -85,7 +81,7 @@ func Load(b *Bundle) (*Loader, error) {
 			return nil, err
 		}
 		if isTypeScript(name) {
-			return nil, fmt.Errorf("%w: %s is TypeScript, which this runtime does not parse", ErrUnsupportedSource, name)
+			return nil, fmt.Errorf("%w: %s is TypeScript, which this loader does not enable", ErrUnsupportedSource, name)
 		}
 		m, err := moejs.Compile(name, string(src))
 		if err != nil {

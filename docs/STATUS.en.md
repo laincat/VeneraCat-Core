@@ -2,6 +2,12 @@
 
 English | [简体中文](STATUS.md)
 
+## Compile only the selected Magpie entry and reachable imports(local repair,2026-11-04)
+
+Load previously linked only the first entry but compiled every candidate first. A package declaring dist/index.mjs was rejected merely because it also contained unused index.ts or invalid fallback index.js. Actual MoeJS load/call cases reproduced two failures. Only the selected entry and reachable imports are now compiled. Selected-entry syntax errors remain visible;selected/imported TypeScript is still rejected by current loader policy,whose error now distinguishes disabled support from the engine's available type erasure.
+
+Targeted Windows race tests and go vet ./... passed. With existing community audit fixtures enabled, full go test -race -p 2 -v ./... recorded 567 top-level PASS, 0 FAIL and 2 SKIP. A separate TestVendorPackagesAreRefused run then passed using existing npm-package fixtures; the live Wnacg case remains unrun. The two commands retain separate scopes, not a claim of one skip-free full run. Logs: `E:/Temp/core-provider-entry-evidence/before.log`, `after.log`, `full-with-fixtures.log`, `vendor-refusal.log` and `vet.log`. No new Darwin/Apple or real-account evidence,no public release,and consumers remain pinned to3be57b5.
+
 Updated 2026-11-03. Results come from the Windows development machine and from GitHub Actions (Linux, Windows, macOS 26 with Xcode 26.6).
 
 ## Cross-platform acceptance of first-chunk and pre-abort fixes (2026-11-03)

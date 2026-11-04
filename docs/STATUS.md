@@ -2,6 +2,12 @@
 
 [English](STATUS.en.md) | 简体中文
 
+## Magpie包只编译选中入口与可达依赖(2026-11-04,本地修复)
+
+旧Load虽然最终只链接第一个入口,却先编译所有候选。声明dist/index.mjs的预构建包,只因同时带有未使用的index.ts或损坏的备用index.js就被拒绝。真实MoeJS加载/调用用例在旧实现复现2项失败;现在只编译选中入口及其可达导入。选中入口自身的语法错误不隐藏,直接选中或实际导入TS仍按当前加载策略拒绝,并明确这是loader未启用而不是MoeJS没有类型擦除能力。
+
+Windows定向race与go vet ./...通过。启用已有社区审计夹具后,完整go test -race -p 2 -v ./...为567个顶层PASS、0FAIL、2SKIP;随后单独启用已有npm包夹具,TestVendorPackagesAreRefused也通过,只保留真实Wnacg外站用例未跑。两个命令的结果分开记录,不把定向补跑说成整套无跳过。日志 `E:/Temp/core-provider-entry-evidence/before.log`、`after.log`、`full-with-fixtures.log`、`vendor-refusal.log`与`vet.log`。未新增Darwin/Apple或真实账号结果,未公开发布,客户端pin仍3be57b5。
+
 更新:2026-11-03。以下结论来自 Windows 本机,以及 GitHub Actions(Linux、Windows、macOS 26 + Xcode 26.6)。
 
 ## 首块与预取消修复的跨平台验收(2026-11-03)
