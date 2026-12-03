@@ -84,10 +84,9 @@ func (r Report) BareSpecifiers() []string {
 	return out
 }
 
-// Static package imports. The scan is deliberately conservative: it reads
-// quoted specifiers of import, export-from, side-effect import, dynamic import
-// and require, and ignores everything else. Strings inside comments are
-// scanned too, which can only add a specifier, never hide one.
+// After stripComments, specifiers matches quoted imports, export-from,
+// side-effect imports and literal arguments to import() and require().
+// These patterns are not a JavaScript parser.
 var (
 	staticImport = regexp.MustCompile(`(?m)^\s*(?:import|export)\b[^;'"\n]*\bfrom\s*["']([^"']+)["']`)
 	sideImport   = regexp.MustCompile(`(?m)^\s*import\s*["']([^"']+)["']`)
@@ -182,8 +181,8 @@ func specifiers(source []byte) []string {
 // type references such as import("@opencode-ai/plugin").Plugin, which are not
 // runtime specifiers; scanning them would report a dependency the package
 // never loads. Regular-expression literals are not modelled, so a comment
-// marker inside one can still be misread; that can only hide or add a
-// specifier inside such a literal, never change what runs.
+// marker inside one can be mistaken for the start of a comment and blank
+// later imports from the scan. The loader reads the original source.
 func stripComments(text string) string {
 	out := []byte(text)
 	for i := 0; i < len(text); i++ {

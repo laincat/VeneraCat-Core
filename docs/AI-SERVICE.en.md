@@ -98,8 +98,7 @@ before publishing. Engine compatibility does not establish App Store eligibility
 ## Static compatibility analysis (implemented)
 
 `magpieplugin.Analyze` walks the module graph from the entry through `import`,
-`export ... from`, side-effect imports, dynamic `import()` and `require()`, and
-reports:
+`export ... from`, side-effect imports, dynamic `import()` and `require()` with literal specifiers, and reports:
 
 - `Modules`: the package files reachable from the entry, sorted;
 - `Externals`: what lies outside, split into `node` (built-ins needing a host
@@ -109,7 +108,9 @@ reports:
 Comments are stripped before scanning. Real packages use JSDoc type references
 such as `@type {import('@opencode-ai/plugin').Plugin}`, which are not runtime
 dependencies; scanning them reported a dependency the package never loads.
-Regular-expression literals are not modelled, as noted in the source.
+The scanner does not recognise regular-expression literals: if it mistakes part
+of one for a comment opener, it can miss later imports. The loader uses the
+original source.
 
 Against the pinned original package (static read only, no network, no execution):
 
@@ -130,7 +131,8 @@ time, so it is a list of what is missing, not proof of compatibility.
 
 ## Loading and execution (implemented)
 
-`magpieplugin.Load` compiles the snapshot for MoeJS and `Link` resolves only
+`magpieplugin.Load` compiles the first existing entry in priority order for MoeJS;
+if loading fails, it does not try another candidate. `Link` resolves only
 package-relative modules: a Node built-in or npm dependency fails there with
 `ErrUnsupportedModule` instead of quietly becoming a stub. `NewInstance` gives
 each account its own runtime (its own globals and errors), and `Call` invokes an

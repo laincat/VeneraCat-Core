@@ -1,7 +1,6 @@
 // Package magpieplugin handles Magpie provider plugin packages independently of comic
-// sources. It understands package entry paths, not provider hooks yet. Network,
-// archive decoding, authentication and JavaScript execution belong to callers
-// or later runtime layers.
+// sources. Bundle holds the package files and identifies entry candidates;
+// Load compiles the selected entry, and Instance runs provider hooks.
 package magpieplugin
 
 import (
@@ -113,7 +112,7 @@ func (b *Bundle) Read(name string) ([]byte, error) {
 
 // Entries mirrors Magpie's provider entry candidate order: ./server export,
 // main, root export, then index files. It returns existing candidates in order;
-// the future runtime must check exports and may fall back to the next entry.
+// Load selects the first and does not retry another if loading fails.
 // TypeScript candidates are retained; this package does not transpile them.
 func (b *Bundle) Entries() ([]string, error) {
 	var pkg struct {

@@ -3,8 +3,8 @@
 //
 // A service plugin is JavaScript with a manifest. The manifest is the part the
 // host can check without running anything, so it is where identity, the entry
-// point and the requested permissions live. Nothing here executes code; a host
-// that does gets its grants from here first.
+// point and the requested permissions live. Parsing the manifest does not run
+// JavaScript. Runtime.Load checks the grants before loading the service script.
 package service
 
 import (

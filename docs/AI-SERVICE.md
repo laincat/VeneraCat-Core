@@ -85,7 +85,7 @@ App 分发渠道对下载执行代码和自更新功能的限制需在发布前�
 ## 兼容性静态分析(已实现)
 
 `magpieplugin.Analyze` 在内存快照上从入口出发,沿 `import` / `export … from` /
-副作用导入 / 动态 `import()` / `require()` 走完整模块图,产出:
+副作用导入 / 动态 `import()` / `require()` 查找带有字面量说明符的依赖,产出:
 
 - `Modules`:包内可达文件(有序);
 - `Externals`:包外依赖,分 `node`(Node 内建,需宿主适配)、`bare`(npm 包)、
@@ -94,7 +94,7 @@ App 分发渠道对下载执行代码和自更新功能的限制需在发布前�
 
 它先剥掉注释再扫描:真实包常用 JSDoc 类型引用
 (如 `@type {import('@opencode-ai/plugin').Plugin}`),那不是运行时依赖,
-扫描注释会凭空报出一个包从未加载的依赖。正则字面量未建模,已注明。
+扫描注释会凭空报出一个包从未加载的依赖。扫描器不识别正则字面量；若把其中的字符误判为注释起点，后续导入也可能漏报。加载器使用未经剥除注释的原文。
 
 用固定版本原包实测(只读文件,未联网、未执行):
 
@@ -114,7 +114,7 @@ Copilot  entry=index.mjs
 
 ## 加载与执行(已实现)
 
-`magpieplugin.Load` 把快照编译进 MoeJS,`Link` 只解析包内相对模块:Node 内建
+`magpieplugin.Load` 按优先级选取第一个存在的入口并编译进 MoeJS；加载失败时不尝试后续候选。`Link` 只解析包内相对模块:Node 内建
 或 npm 依赖在这里就失败(`ErrUnsupportedModule`),不会悄悄变成空实现。
 `NewInstance` 为每个账号建独立运行时(独立全局、独立错误),`Call` 调用导出的
 函数并把 `input` 传进去。

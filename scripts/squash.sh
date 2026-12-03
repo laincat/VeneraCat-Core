@@ -7,7 +7,8 @@
 # grows. Doing that by hand is easy to get wrong in a way nobody notices: a
 # rebase that drops a file still leaves a plausible-looking commit. So this
 # script proves the new commit has exactly the same tree as the old one, and
-# only then offers to push.
+# only then pushes with --force-with-lease if --push was passed. By default it
+# prints the push command without running it.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)

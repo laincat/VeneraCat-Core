@@ -7,12 +7,9 @@ import (
 )
 
 // A handle belongs to the runtime that handed it out. Replacing the source
-// builds a new runtime, so the old handle's callbacks are gone. A client that
-// keeps polling it — a login window left open while the user updates the
-// source — currently gets `false` and `nil`: the window spins forever with no
-// way to tell "the source says not yet" from "this handle no longer exists".
-//
-// This test pins the behaviour the client would need to tell them apart.
+// builds a new runtime, so polling or completing the old handle returns
+// ErrWebviewHandleGone. Polling used to return false, nil, indistinguishable
+// from a login that was still pending.
 func TestHandleFromReplacedSourceIsReported(t *testing.T) {
 	r := newRT(t, Options{}, nil)
 	ctx := context.Background()

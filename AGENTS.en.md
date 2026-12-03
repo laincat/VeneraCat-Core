@@ -19,7 +19,7 @@ This file is for people and AI assistants working on the code. Read it before ma
 - The root holds only files that tools or conventions require there; everything else goes into a directory.
 - Every `.md` exists in Chinese and English: `X.md` is Chinese, `X.en.md` is English, and each links to the other at the top. Update both when you change one. `scripts/check-docs.sh` checks the pairs and compares their table-row and heading counts — a pair that links correctly but has one row fewer really did happen.
 - Error text is **English**, always: Core is the shared layer and does not assume a UI language. Localisation belongs to the client — Nekularity turns comic-source errors and Magpie's two refusals into Chinese while keeping the original (see `MagpieErrorText`), and the desktop frames them in Chinese with Core's text beside it. Do not put Chinese in Core: that would bind a language choice into the library.
-- The published history is one commit. Fold it with `scripts/squash.sh`: it compares the tree id before and after, rolls back when they differ, and restores the old state if the amend fails — a hand rebase that drops a file looks perfectly fine otherwise. Push, then update the clients' pins.
+- The published history is one commit. Fold it with `scripts/squash.sh`: it compares the tree id before and after, rolls back when they differ, and restores the old state if the amend fails — a hand rebase that drops a file looks perfectly fine otherwise. By default the script only prints the push command; `--push` runs `git push --force-with-lease origin main` without prompting. Update the clients' pins after pushing.
 
 ## Checks
 
