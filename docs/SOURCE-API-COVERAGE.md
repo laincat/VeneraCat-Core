@@ -127,7 +127,7 @@
 | 2026-12-07 | `local-reports/vensrc-1.16-level/report.md` 与 `run-*.log` | `jm`、`copy_web_routes` 在 1.16.0 下匿名跑通安装、搜索、详情、章节、首图解码；`1.6.3` 对两条源均为 `too-new`，`1.16.0` 为 `new` | 其余能力；当时未逐项展开设置、分类、排行、评论 |
 | 2026-11-23 | Nekophage `build/probes/*.log` 与 `.png` | 客户端界面确实接上了搜索、详情、章节、收藏、评论、浏览、分类：用回环夹具源，收藏 1 条、评论 1 条、浏览 2 段、分类 1 组 2 值 | 真实站点行为；夹具源不验证站点响应 |
 | 2026-11-23 | Nekophage `build/probes/callbacks.log` | 真实源的设置回调链路可用：`jm`、`wnacg`、`copy_manga` 等回调有成功记录；`jm.dailyCheckIn` 在未登录时返回源自己的错误 | 登录后的签到成功；写路径授权 |
-| 2026-12-07 | vensrc 一次性写入：收藏运行 [47858547524](https://github.com/laincat/vensrc/actions/runs/47858547524)、签到运行 [47860327769](https://github.com/laincat/vensrc/actions/runs/47860327769)、只读登录探测 [47871615822](https://github.com/laincat/vensrc/actions/runs/47871615822) 与 `reports/WRITE_PROBE.md` | 收藏在 `copy_manga_multi_accounts` 上 0 → 1 → 0 并回到写入前原状；签到未写入（默认域 500、镜像 200 但缺 uid，登录态无法确认，回调随即 `auth_required`）；评论一条未发 | 不等于全部源已验证；artifact 只保留 30 天，长期引用 `reports/WRITE_PROBE.md` |
+| 2026-12-07 | vensrc 一次性写入：收藏运行 [47858547524](https://github.com/laincat/vensrc/actions/runs/47858547524)、签到只读探测 [47871615822](https://github.com/laincat/vensrc/actions/runs/47871615822) 与 `reports/WRITE_PROBE.md` | 收藏在 `copy_manga_multi_accounts` 上 0 → 1 → 0 并回到写入前原状；签到未写入（默认域 500、镜像 200 但缺 uid，登录态无法确认，回调随即 `auth_required`）；评论一条未发 | 不等于全部源已验证；artifact 只保留 30 天，长期引用 `reports/WRITE_PROBE.md` |
 | 2026-12-07 | nsgo-pilot `reports/ui/` | 回环源下的搜索、详情、阅读、登录与图片解码界面流程 | 真实源；该报告自己写明线上源安装未在本机实测 |
 | 2026-12-07 | Nekularity `docs/UNVERIFIED.md` | 同一 Core 的桌面路径证据可复用；iOS 侧真实源实跑未做 | iOS 真机与真实账号 |
 
