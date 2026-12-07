@@ -85,10 +85,10 @@
 | 网页/Cookie 登录 | `AccountWebviewLogin`、`LoginWithCookies` | `internal/browser`、`settings.go` | `Platform/WebviewLoginSession.swift` | `app/login.go`、`app/login_cookies.go` | 未验证：真实账号；回环夹具已验 Cookie 交接（2026-11-23、2026-12-07） | ①② |
 | 登出 | `LogoutAccount` | `internal/ui/settings.go` | `Core/CoreClient.swift` | — | 未验证：需要已登录会话 | ①② |
 | 收藏声明 | `FavoritesSupport` | `internal/ui/favorites.go` | `App/SourceFavoritesView.swift` | — | `jm` 多收藏夹+可列+可读；`wnacg` 同；`picacg` 单收藏夹+可读；`copy_web_routes` 无 | ①②③ |
-| 收藏读取 | `FavoriteFolders`、`FavoriteComics` | `internal/ui/favorites.go` | `App/SourceFavoritesView.swift` | — | 只有 `copy_manga_multi_accounts` 1.4.1 实测：`favorites.loadFolders` 对固定样本逐账号回报 0/1，写入前后 0 → 1 → 0，见 vensrc [47858547524](https://github.com/laincat/vensrc/actions/runs/47858547524)。`jm` 仍 `Login expired`（一次返回 1 个文件夹、0 条收藏，不作为通过）；`wnacg` 仍「会员会话未验证」；带登录的收藏读取只在源层验过，1.16.0 客户端收藏界面仍待真机轮次 | ①②③ |
+| 收藏读取 | `FavoriteFolders`、`FavoriteComics` | `internal/ui/favorites.go` | `App/SourceFavoritesView.swift` | — | 只有 `copy_manga_multi_accounts` 1.4.1 实测：`favorites.loadFolders` 对固定样本逐账号回报 0/1，写入前后 0 → 1 → 0，见 vensrc [47858547524](https://github.com/laincat/vensrc/actions/runs/47858547524)。`jm` 在本机与容器都拿不到可用会话（401 / `Login expired`；一次返回 1 个文件夹、0 条收藏，不作为通过）；`wnacg` 仍「会员会话未验证」；带登录的收藏读取只在源层验过，1.16.0 客户端收藏界面仍待真机轮次 | ①②③ |
 | 评论声明 | `CommentsSupported` 等 | `internal/ui/comments.go` | `App/ComicCommentsView.swift` | — | `jm` 读+写；`picacg` 读+写+点赞；`wnacg` 与 `copy_web_routes` 未声明 | ①②③ |
 | 评论读取 | `Comments` | `internal/ui/comments.go` | `App/ComicCommentsView.swift` | — | `jm` 匿名读到 3 条、maxPage 1（另一次被 500 限流） | ①②③ |
-| 签到 | 设置回调 + `isLogged` | `internal/ui/settings.go`（回调按钮） | `App/SourceSettingsView.swift` | — | 未验证：白名单里只有 `jm` 实现签到（`settings.dailyCheckIn.callback`）；本次 `account.login` 以 `http_error` 失败，随后 `auth_required`，没有任何签到写入；容器内会话不可用，不再重试，也不再挂「待授权」。要验写入「需真实客户端手动一次」，见 vensrc [47860327769](https://github.com/laincat/vensrc/actions/runs/47860327769) | ①② |
+| 签到 | 设置回调 + `isLogged` | `internal/ui/settings.go`（回调按钮） | `App/SourceSettingsView.swift` | — | 未验证：白名单里只有 `jm` 实现签到（`settings.dailyCheckIn.callback`）；本次 `account.login` 以 `http_error` 失败、签到阶段为 `auth_required`，没有任何写入，因此没有签到证据，也不作可用结论。要验写入需真实客户端手动一次，见 vensrc [47860327769](https://github.com/laincat/vensrc/actions/runs/47860327769) | ①② |
 
 ## 写路径：已实测、未验证与阻塞
 
@@ -99,7 +99,7 @@
 | 收藏写入 | `SetFavorite` | Nekophage `internal/ui/favorites.go`；Nekularity `App/ComicDetailView.swift`；nsgo-pilot 无 | **已实测并已还原，仅 `copy_manga_multi_accounts` 1.4.1 一站**，vensrc 运行 [47858547524](https://github.com/laincat/vensrc/actions/runs/47858547524)，记录见 vensrc `reports/WRITE_PROBE.md`：用 `favorites.loadFolders` 逐账号回报 0/1 判定，状态 0 → 1 → 0，加与删均 passed，`read-restored` 确认回到写入前原状。这不等于「全部源已验」。另：`baozi` 增删接口虽在，但写入返回 200 后收藏计数 1→1→1 未变且无状态查询接口，结果不可判定，已停止不再试 |
 | 评论写入 | `SendComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | **阻塞，不再等授权**：接口存在（`comic.sendComment`），但 Core 与白名单内已审阅源都没有删除评论的接口，发出即不可还原；因此不实测、不发送任何评论。vensrc 的一次性写入任务也把它固定记为阻塞，并已把 `comic.sendComment` 从允许写路径里移除 |
 | 点赞 | `LikeComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | 需要账号；选一条自己发的测试评论点赞再取消 |
-| 签到执行 | 设置回调 | 两个桌面/移动客户端都有回调按钮 | 仍未验证：只有 `jm` 实现（`settings.dailyCheckIn.callback`），本次 `account.login` 失败（`http_error`）、随后 `auth_required`，没有任何签到写入；容器内会话不支持，不再重试，也不再挂「待授权」。要验写入「需真实客户端手动一次」；签到经服务端记账、不可撤销，真跑时证据如实记为未还原 |
+| 签到执行 | 设置回调 | 两个桌面/移动客户端都有回调按钮 | 仍未验证：只有 `jm` 实现（`settings.dailyCheckIn.callback`）。本次 `account.login` 以 `http_error` 失败、签到阶段为 `auth_required`，没有任何写入，因此无证据；这不是风控判定，不再重试，也不再挂「待授权」。要验写入「需真实客户端手动一次」；签到经服务端记账、不可撤销，真跑时证据如实记为未还原 |
 
 **为什么只有一站能无损实测。** 收藏写入的前提是「写得进、读得回、删得掉」，白名单里三条都满足的只有拷贝漫画：`ManHuaGui` 的 `addOrDelFavorite` 在 `isAdding=false` 时直接报「暂不支持取消收藏」，只能增不能删；`wnacg` 删除要站点下发的收藏编号，且只支持浏览器 Cookie 登录，探针拿不到这两样；`picacg` 是同一地址的切换式调用，没有状态查询接口，确认不了落在哪个状态；其余 5 站（`qimanwu`、`age_anime`、`dm5`、`18ak`、`hot_manga`）没有审阅构建，不在可写白名单内。写评论则哪一站都做不了：6 个已审阅源都有 `comic.sendComment`，0 站能删评论，`sendComment` 也只回 `ok`、不给评论编号。
 
@@ -145,7 +145,7 @@ go vet ./... && go test -count=1 ./... && sh scripts/check-docs.sh
 
 ## 仍未验证与需要决定的事
 
-- 收藏写入已实测并还原，收藏读取只在同一站（`copy_manga_multi_accounts`）随那次写入探针跑通 `loadFolders`；签到仍未验证：`jm` 的 `account.login` 在容器内以 `http_error` 失败、随后 `auth_required`，没有任何写入，不再重试也不再挂「待授权」，要验写入需真实客户端手动一次。本机不再拿凭据跑账号路径，评论写入是阻塞而不是待验，理由见上表。
+- 收藏写入已实测并还原，收藏读取只在同一站（`copy_manga_multi_accounts`）随那次写入探针跑通 `loadFolders`；签到仍未验证：`jm` 的 `account.login` 以 `http_error` 失败、随后 `auth_required`，没有任何写入，不再重试也不再挂「待授权」，要验写入需真实客户端手动一次。本机不再拿凭据跑账号路径，评论写入是阻塞而不是待验，理由见上表。
 - `onLoadFailed`：`jm` 声明了它，但本轮没有触发失败，只有离线契约测试。`onResponse` 已由 `ccc` 的差分对照覆盖。
 - 探索的游标翻页与多页浏览：`jm`、`copy_web_routes`、`wnacg`、`ccc` 的浏览都返回 `maxPage 0`、无游标，未实测。
 - 客户端渲染层：图片解码在探针内完成；Nekophage、Nekularity、nsgo-pilot 各自渲染层对真实源的首图显示未单独复跑。
