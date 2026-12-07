@@ -58,7 +58,7 @@
 ## 读路径覆盖表
 
 `①` 契约已定义，`②` 客户端已实现，`③` 已实测。「—」表示该客户端没有这个入口。
-实测一栏只写本次（2026-12-10）或已归档记录里真实跑到的结果；没有记录的写「未验证」。
+实测一栏只写本次（2026-12-07）或已归档记录里真实跑到的结果；没有记录的写「未验证」。
 
 | 能力点 | ① 契约（Core） | ② Nekophage | ② Nekularity | ② nsgo-pilot | ③ 已实测（源 · 结果） | 层次 |
 |---|---|---|---|---|---|---|
@@ -73,10 +73,10 @@
 | 详情 | `Details` | `internal/ui/app.go` | `App/ComicDetailView.swift` | `app/comics.go` | `jm` 1 章/5 组标签；`copy_web_routes` 7 章/2 组；`wnacg` 0 章/2 组（画廊型） | ①②③ |
 | 章节与页地址 | `ChapterImages` | `internal/reader`、`internal/ui` | `App/ReaderView.swift` | `app/comics.go` | `jm` 104 页；`copy_web_routes` 6 页；`wnacg` 33 页（空章节 id） | ①②③ |
 | 图片请求构造 | `ImageRequest`、`FetchImage` | `internal/ui/app.go`、`internal/reader` | `Library/ImageLoader.swift` | `app/comics.go` | 三条源的首图都经各自 `onImageLoad` 取到；`jm` 的请求带 `onLoadFailed` 句柄与像素脚本 | ①②③ |
-| 图片响应变换 | `ApplyImageResponse` | 随 `FetchImage` 生效 | `Library/ImageLoader.swift` | 随 `FetchImage` 生效 | 未验证：本次四条源都没有声明 `onResponse` | ①② |
+| 图片响应变换 | `ApplyImageResponse` | 随 `FetchImage` 生效 | `Library/ImageLoader.swift` | 随 `FetchImage` 生效 | `ccc` 1.0.2：同一张图去掉 `onResponse` 为 315168 字节 `application/octet-stream`，保留后为 236352 字节并解码为 JPEG 1200×2400（差分对照） | ①②③ |
 | 图片失败重试 | `ImageFallback` | 随 `FetchImage` 生效 | `Library/ImageLoader.swift` | 随 `FetchImage` 生效 | 未验证：`jm` 声明了 `onLoadFailed`，本次没有触发失败 | ①② |
 | 像素脚本 | `ModifyImage` | 随 `FetchImage` 生效 | `Library/ImageLoader.swift` | 随 `FetchImage` 生效 | `jm` 同一张图：去掉脚本得 80928 字节 WebP，保留脚本得 815432 字节 PNG 1280×1601（差分对照） | ①②③ |
-| 图片下载与解码 | `FetchImage` / 客户端解码 | 阅读器解码 | `Library/ImageLoader.swift` / 原生解码 | 阅读器解码 | `copy_web_routes` JPEG 825×1300、417413 字节；`wnacg` WebP 1280×1856、119132 字节；`jm` 见上一行。解码在探针内用 Go 完成，客户端渲染层未单独跑真实源 | ①②③ |
+| 图片下载与解码 | `FetchImage` / 客户端解码 | 阅读器解码 | `Library/ImageLoader.swift` / 原生解码 | 阅读器解码 | `copy_web_routes` JPEG 825×1300、417413 字节；`wnacg` WebP 1280×1856、119132 字节；`ccc` JPEG 1200×2400；`jm` 见上一行。解码在探针内用 Go 完成，客户端渲染层未单独跑真实源 | ①②③ |
 | 设置读取 | `Settings` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | `jm` 9 项（4 个回调）、`copy_web_routes` 2 项、`wnacg` 5 项、`picacg` 4 项 | ①②③ |
 | 设置值读写 | `LoadSourceSetting`、`SaveSourceSetting` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | 未验证：真实源上只读取声明，没有改写设置值 | ①② |
 | 设置回调 | `CallSettingCallback` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | 2026-11-23 回调探针：`jm.refreshDomains` 110 ms 成功、`wnacg.refreshDomains` 304 ms 成功；`jm.dailyCheckIn` 返回「Please login to check-in」 | ①②③ |
@@ -101,18 +101,19 @@
 | 点赞 | `LikeComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | 需要账号；选一条自己发的测试评论点赞再取消 |
 | 签到执行 | 设置回调 | 两个桌面/移动客户端都有回调按钮 | 由 vensrc 的一次性写入任务验证（禁漫天堂账号，签到经服务端记账、不可撤销，证据里如实记为未还原）；本机不再重复 |
 
-## 本次实测记录（2026-12-10）
+## 本次实测记录（2026-12-07）
 
 只读探针，宿主级别 1.16.0，Windows。每条源独立临时资料目录；不写收藏、不发评论、不按签到。
 同一源当天分多次运行：站点限流会打断某次的部分步骤，表按当天汇总，逐次原始输出在记录目录里，不把某次的 500 当成能力失败。
-脚本按固定批次 `vensrc` `rolling-a24b26e55b1d1951` 或仓库内维护版取用，SHA-256 一并记录，便于复核同一份字节。
-原始输出留在工作区 `local-reports/coverage-1210/`（不入库，因为含源返回的成人内容标题）。`picacg` 一行另引 2026-12-04 的 vensrc 带登录巡检，宿主是 VeneraX，不是 1.16.0 客户端，已在该行注明。
+脚本按固定批次 `vensrc` `rolling-a24b26e55b1d1951` 或仓库内维护版取用，SHA-256 一并记录，便于复核同一份字节。`ccc` 取自 VeneraCat Sources 的收录副本，SHA-256 与固定上游提交一致，条目也在这批 extended 索引里。
+原始输出留在工作区 `local-reports/coverage-1207/`（不入库，因为含源返回的成人内容标题）。`picacg` 一行另引 2026-12-04 的 vensrc 带登录巡检，宿主是 VeneraX，不是 1.16.0 客户端，已在该行注明。
 
 | 源 | 版本 | 脚本 SHA-256（前 12 位） | 通过的能力点 | 未通过或未到达 |
 |---|---|---|---|---|
 | `jm`（禁漫天堂） | 1.9.4 | `fc26300c3e48` | 安装、设置 9 项、搜索选项、账号声明、收藏声明、评论声明、探索 6 段、分类 6 组、分类内容 80 条、排行 80 条、搜索 80 条与第 2 页、详情、章节 104 页、首图 815432 B PNG 1280×1601（去掉像素脚本则为 80928 B WebP）、匿名评论 3 条 | 收藏读取（`Login expired`）、`onResponse`（源未声明）、`onLoadFailed`（声明了但未触发）、签到与三条写路径 |
 | `copy_web_routes`（拷贝漫画） | 2.3.2 | `7a472063e163` | 安装、设置 2 项、探索 4 段、分类 2 组、分类内容 3 条、排行日榜 20 条、搜索 16 条、详情 7 章、章节 6 页、首图 417413 B JPEG 825×1300 | 账号/收藏/评论均未声明；`onResponse`/`onLoadFailed` 未声明 |
 | `wnacg`（绅士漫画） | 1.4.2 | `86df16976e3d` | 安装、设置 5 项、探索 5 段、分类 5 组、分类内容 20 条、排行 20 条、搜索 24 条与第 2 页、详情 0 章 2 组、标签点击、章节 33 页、首图 119132 B WebP 1280×1856 | 收藏读取（`会员会话未验证`）、评论未声明 |
+| `ccc`（CCC追漫台） | 1.0.2 | `c8db4ef9af1d` | 安装、搜索选项 7 组、探索 6 段、分类 1 组、详情 21 章、标签点击、章节 114 页、首图经 `onResponse` 解密（236352 B，JPEG 1200×2400；去掉钩子为 315168 B `application/octet-stream`）、匿名评论 6 条 | 分类内容被站点返回 HTML（源自身报错）、收藏读取被源自身报错（`Cannot read properties of undefined (reading 'data')`，无账号）、排行未声明 |
 | `picacg`（哔咔） | 1.0.6 | `a404719b7f3f` | 本机匿名：安装、设置 4 项、搜索选项、账号声明、收藏声明、评论声明（读+写+赞）、探索声明 5 页、分类 1 组。带登录整链另有 vensrc 巡检 [47297549856](https://github.com/laincat/vensrc/actions/runs/47297549856)（2026-12-04）：搜索 20 项、详情来自搜索、章节来自详情、实下 310051 字节并解码 1280×1870，资格 authenticated / extended | 本机匿名：探索、分类内容、搜索在网络读取处返回 `Not logged in`。那条带登录整链跑在 vensrc 的 VeneraX 上，不是 1.16.0 客户端；客户端带登录界面实跑仍未做 |
 
 ## 已归档的其他证据
@@ -142,8 +143,8 @@ go vet ./... && go test -count=1 ./... && sh scripts/check-docs.sh
 ## 仍未验证与需要决定的事
 
 - 收藏读取、收藏写入、签到：由 vensrc 的一次性写入任务（`account-write-probe.yml`）验证，证据交回后再补这三行；在那之前本页保持未验证，本机不再拿凭据跑账号路径。评论写入是阻塞而不是待验，理由见上表。
-- `onResponse`、`onLoadFailed`：四条源都没有声明前者，后者没有被触发；只有离线契约测试。
-- 探索的游标翻页与多页浏览：四条源的浏览都返回 `maxPage 0`、无游标，未实测。
+- `onLoadFailed`：`jm` 声明了它，但本轮没有触发失败，只有离线契约测试。`onResponse` 已由 `ccc` 的差分对照覆盖。
+- 探索的游标翻页与多页浏览：`jm`、`copy_web_routes`、`wnacg`、`ccc` 的浏览都返回 `maxPage 0`、无游标，未实测。
 - 客户端渲染层：图片解码在探针内完成；Nekophage、Nekularity、nsgo-pilot 各自渲染层对真实源的首图显示未单独复跑。
-- `picacg` 的带登录证据目前只有 vensrc VeneraX 的巡检；1.16.0 客户端的带登录搜索、详情、章节、图片仍未在客户端界面里实跑。
-- 需要老板决定：是否要给 `picacg` 补一次 1.16.0 客户端的带登录实跑；以及是否专门挑一条声明 `onResponse` 的源补测图片响应变换。收藏读/写、签到与评论写入都不再需要本机授权：前两个等 vensrc 回证，评论写入固定阻塞。
+- `picacg` 的带登录证据目前只有 vensrc VeneraX 的巡检；1.16.0 客户端的带登录实跑固定为「待真机轮次」——登录链已在源层验过，不在客户端再注一次凭据，等真机轮次手机上已登录时顺手跑。
+- 当前没有新的待定项：`onResponse` 已补测，`picacg` 客户端带登录实跑押到真机轮次；收藏读/写、签到等 vensrc 回证，评论写入固定阻塞。

@@ -59,7 +59,7 @@ A source calls `ComicSource.sources[key].<path>(args)`. The table lists every ca
 ## Read path coverage
 
 `①` contract defined, `②` client implemented, `③` measured. "—" means the client has no such entry.
-The measured column records only what the 2026-12-10 runs or the archived records actually reached; anything without a
+The measured column records only what the 2026-12-07 runs or the archived records actually reached; anything without a
 record says "not verified".
 
 | Capability | ① Contract (Core) | ② Nekophage | ② Nekularity | ② nsgo-pilot | ③ Measured (source · result) | Layer |
@@ -75,10 +75,10 @@ record says "not verified".
 | Details | `Details` | `internal/ui/app.go` | `App/ComicDetailView.swift` | `app/comics.go` | `jm` 1 chapter/5 tag groups; `copy_web_routes` 7/2; `wnacg` 0 chapters/2 groups (gallery) | ①②③ |
 | Chapters and page URLs | `ChapterImages` | `internal/reader`, `internal/ui` | `App/ReaderView.swift` | `app/comics.go` | `jm` 104 pages; `copy_web_routes` 6; `wnacg` 33 (empty chapter id) | ①②③ |
 | Image request | `ImageRequest`, `FetchImage` | `internal/ui/app.go`, `internal/reader` | `Library/ImageLoader.swift` | `app/comics.go` | all three sources' first image arrived through their own `onImageLoad`; `jm`'s request carries an `onLoadFailed` handle and a pixel script | ①②③ |
-| Image response transform | `ApplyImageResponse` | through `FetchImage` | `Library/ImageLoader.swift` | through `FetchImage` | not verified: none of the four sources declares `onResponse` | ①② |
+| Image response transform | `ApplyImageResponse` | through `FetchImage` | `Library/ImageLoader.swift` | through `FetchImage` | `ccc` 1.0.2: the same image without `onResponse` is 315168 bytes of `application/octet-stream`, with it 236352 bytes decoded as JPEG 1200×2400 (differential check) | ①②③ |
 | Image retry | `ImageFallback` | through `FetchImage` | `Library/ImageLoader.swift` | through `FetchImage` | not verified: `jm` declares `onLoadFailed` but this run never failed | ①② |
 | Pixel script | `ModifyImage` | through `FetchImage` | `Library/ImageLoader.swift` | through `FetchImage` | `jm`, same image: without the script 80928-byte WebP, with it an 815432-byte PNG 1280×1601 (differential check) | ①②③ |
-| Image download and decode | `FetchImage` / client decode | reader decodes | `Library/ImageLoader.swift` / native decode | reader decodes | `copy_web_routes` JPEG 825×1300, 417413 bytes; `wnacg` WebP 1280×1856, 119132 bytes; `jm` as above. Decoding happened in the probe with Go; no client rendering layer ran this against a real source | ①②③ |
+| Image download and decode | `FetchImage` / client decode | reader decodes | `Library/ImageLoader.swift` / native decode | reader decodes | `copy_web_routes` JPEG 825×1300, 417413 bytes; `wnacg` WebP 1280×1856, 119132 bytes; `ccc` JPEG 1200×2400; `jm` as above. Decoding happened in the probe with Go; no client rendering layer ran this against a real source | ①②③ |
 | Settings read | `Settings` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | `jm` 9 items (4 callbacks), `copy_web_routes` 2, `wnacg` 5, `picacg` 4 | ①②③ |
 | Setting values | `LoadSourceSetting`, `SaveSourceSetting` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | not verified: the run read declarations only and changed no value | ①② |
 | Setting callback | `CallSettingCallback` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | 2026-11-23 callback probe: `jm.refreshDomains` succeeded in 110 ms, `wnacg.refreshDomains` in 304 ms; `jm.dailyCheckIn` answered "Please login to check-in" | ①②③ |
@@ -104,14 +104,15 @@ favorites and check-in are being verified by vensrc's one-shot write task rather
 | Like | `LikeComment` | Nekophage `internal/ui/comments.go`; Nekularity `App/ComicCommentsView.swift`; nsgo-pilot none | Needs an account; like and unlike one test comment of your own |
 | Check-in run | setting callback | both desktop and mobile clients have the callback button | Verified by vensrc's one-shot write task (the jm account; the server books it and it cannot be undone, so the evidence records it as not restored); not repeated here |
 
-## Run record from 2026-12-10
+## Run record from 2026-12-07
 
 Read-only probe, host level 1.16.0, Windows. Each source got its own temporary profile; nothing was favorited, commented or
 checked in. A source was run several times on the same day: site throttling interrupts some steps in one run, the table
 aggregates the day, and each run's raw output is in the record directory, so one 500 is not counted as a capability failure.
 Scripts came from the pinned `vensrc` batch `rolling-a24b26e55b1d1951` or the maintained copy in the repository, with SHA-256
-recorded so the same bytes can be rechecked. Raw output stays in the workspace under
-`local-reports/coverage-1210/` and is not committed, because it contains adult titles returned by the sources. The `picacg`
+recorded so the same bytes can be rechecked. `ccc` comes from the VeneraCat Sources collection; its SHA-256 matches the pinned
+upstream commit, and its entry is in the same batch's extended index. Raw output stays in the workspace under
+`local-reports/coverage-1207/` and is not committed, because it contains adult titles returned by the sources. The `picacg`
 row also cites a signed-in vensrc run from 2026-12-04 whose host is VeneraX, not a 1.16.0 client; the row says so.
 
 | Source | Version | Script SHA-256 (first 12) | Capabilities that passed | Not passed or not reached |
@@ -119,6 +120,7 @@ row also cites a signed-in vensrc run from 2026-12-04 whose host is VeneraX, not
 | `jm` (禁漫天堂) | 1.9.4 | `fc26300c3e48` | install, 9 settings, search options, account declarations, favorites declarations, comment declarations, browse 6 sections, category 6 parts, 80 category comics, 80 ranking comics, 80 search results and page 2, details, 104 chapter pages, first image 815432 B PNG 1280×1601 (80928 B WebP without the pixel script), 3 anonymous comments | favorites read (`Login expired`), `onResponse` (not declared), `onLoadFailed` (declared but never triggered), check-in and all three writes |
 | `copy_web_routes` (拷贝漫画) | 2.3.2 | `7a472063e163` | install, 2 settings, browse 4 sections, category 2 parts, 3 category comics, daily ranking 20, search 16, details 7 chapters, 6 chapter pages, first image 417413 B JPEG 825×1300 | no account/favorites/comments declared; no `onResponse`/`onLoadFailed` declared |
 | `wnacg` (绅士漫画) | 1.4.2 | `86df16976e3d` | install, 5 settings, browse 5 sections, category 5 parts, 20 category comics, ranking 20, search 24 and page 2, details 0 chapters/2 groups, tag press, 33 chapter pages, first image 119132 B WebP 1280×1856 | favorites read ("member session not verified"), no comments declared |
+| `ccc` (CCC追漫台) | 1.0.2 | `c8db4ef9af1d` | install, 7 search option groups, 6 browse sections, 1 category part, 21 chapters, tag press, 114 chapter pages, first image decrypted by `onResponse` (236352 B, JPEG 1200×2400; 315168 B `application/octet-stream` without the hook), 6 anonymous comments | category comics returned HTML from the site (the source's own error), favorites read fails inside the source (`Cannot read properties of undefined (reading 'data')`, no account), no ranking declared |
 | `picacg` (哔咔) | 1.0.6 | `a404719b7f3f` | locally anonymous: install, 4 settings, search options, account declarations, favorites declarations, comment declarations (read+write+like), 5 declared browse pages, 1 category part. The signed-in chain has separate evidence in vensrc run [47297549856](https://github.com/laincat/vensrc/actions/runs/47297549856) (2026-12-04): 20 search results, details from search, chapters from details, 310051 bytes downloaded and decoded at 1280×1870, entitlement authenticated / extended | locally anonymous: browse, category comics and search stop at `Not logged in`. That signed-in chain ran on vensrc's VeneraX, not a 1.16.0 client; the client's signed-in screens have not run it yet |
 
 ## Other archived evidence
@@ -152,13 +154,14 @@ above, otherwise the site may be unchanged while the bytes are not.
 - Favorites read, favorites write and check-in are being verified by vensrc's one-shot write task (`account-write-probe.yml`);
   these rows stay unverified until its evidence arrives, and this machine no longer runs credential paths. Comment write is
   blocked rather than pending, for the reason in the table above.
-- `onResponse` and `onLoadFailed`: no source here declares the first, and nothing triggered the second; only offline contract
-  tests cover them.
-- Browse cursor paging and multi-page browses: all four sources returned `maxPage 0` with no cursor, so they were not measured.
+- `onLoadFailed`: `jm` declares it but nothing failed in these runs, so only offline contract tests cover it. `onResponse` is
+  now covered by the `ccc` differential check.
+- Browse cursor paging and multi-page browses: `jm`, `copy_web_routes`, `wnacg` and `ccc` all returned `maxPage 0` with no
+  cursor, so they were not measured.
 - Client rendering: image decode happened inside the probe; Nekophage, Nekularity and nsgo-pilot did not each re-run their own
   rendering layer against a real source's first image.
-- `picacg` signed-in evidence exists only from vensrc's VeneraX run; its signed-in search, details, chapters and images have
-  not run inside a 1.16.0 client yet.
-- Decisions for the owner: whether to add one signed-in run of `picacg` inside a 1.16.0 client, and whether to pick a source
-  that declares `onResponse` to measure the image response transform. Favorites read/write, check-in and comment write need
-  no authorization on this machine: the first two await vensrc's evidence and comment write stays blocked.
+- `picacg` signed-in evidence exists only from vensrc's VeneraX run; a signed-in run inside a 1.16.0 client is fixed as
+  "deferred to the device round" — the login chain is already verified at the source layer, so no credential is injected into
+  a client for it; it will run on a phone that is already signed in.
+- No new decisions are open: `onResponse` is measured, the `picacg` client-side signed-in run waits for the device round,
+  favorites read/write and check-in await vensrc's evidence, and comment write stays blocked.
