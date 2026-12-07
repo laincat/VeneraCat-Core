@@ -10,6 +10,7 @@
 - [插件分发形态](PLUGIN-PACKAGING.md):插件今天是一个文本文件、为什么还不是压缩包、选 zip 而非 7z 的理由
 - [服务插件契约](SERVICE-PLUGINS.md):服务条目的清单、权限、模块 `handle` 契约与宿主能力
 - [标准 AI 接口](AIAPI.md):内置的 OpenAI/Anthropic 请求构造、鉴权头、原生正文与 Cookie 约束
+- [1.16.0 源 API 覆盖表](SOURCE-API-COVERAGE.md):逐项列出契约、三个客户端的实现与真实源实测证据,并标出未验证项
 
 ## 设计记录
 

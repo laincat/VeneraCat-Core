@@ -10,6 +10,7 @@ English | [简体中文](README.md)
 - [How a plugin is distributed](PLUGIN-PACKAGING.en.md): a plugin is one text file today, why it is not an archive yet, and why zip rather than 7z
 - [Service plugin contract](SERVICE-PLUGINS.en.md): the manifest, permissions, module `handle` contract and host capabilities of a service entry
 - [Standard AI API](AIAPI.en.md): built-in OpenAI/Anthropic request construction, authentication headers, native bodies and the cookie rule
+- [1.16.0 source API coverage](SOURCE-API-COVERAGE.en.md): contract, the three clients' implementations and real-source evidence per capability, with unverified rows marked
 
 ## Design records
 

@@ -1,0 +1,158 @@
+# 1.16.0 source API coverage
+
+[简体中文](SOURCE-API-COVERAGE.md) | English
+
+All three clients report source API level `1.16.0` to sources. That level is the application version a client hands to Core
+(`gohost.Options.AppVersion`), which is compared with a source's `minAppVersion`; Core has no comic-source level constant of
+its own. The level itself is described in section 7 of the [sendMessage specification](SENDMESSAGE-SPEC.en.md).
+
+This page answers a narrower question: **which 1.16.0 capabilities have actually been verified, with what evidence, from which
+source.** It keeps "contract defined", "client implemented" and "measured" apart, and never treats the first two as the third.
+
+## The three layers
+
+| Layer | Meaning | How this page records it |
+|---|---|---|
+| Contract defined | Core implements the source interface and has an offline contract test (fixture source, no real network) | Names the Core entry |
+| Client implemented | The client has a real call site or screen that reaches the interface | Names the file holding the method or screen |
+| Measured | Ran against the real network with a pinned source script, with a record left behind | Names the source, the result and where the record lives |
+
+An offline contract test only shows the host answers a fixture source per contract; it does not show what a site answers today.
+Conversely, one source's run covers only the paths that source actually called.
+
+## Contract inventory: source interface and Core entry
+
+A source calls `ComicSource.sources[key].<path>(args)`. The table lists every capability in the 1.16.0 discussion and its Core entry.
+
+| Capability | Source interface | Core entry |
+|---|---|---|
+| Install and version gate | `class ... extends ComicSource`, `minAppVersion` | `gohost.Core.Install`, `InstallComicEntry`; the gate lives in `comic/js/source.go` |
+| Search options | `search.optionList` | `gohost.Core.SearchOptions`, `DefaultOptions` |
+| Search and paging | `search.load`, `search.loadNext` | `gohost.Core.Search` (page 2 onward uses `loadNext`) |
+| Category page | `category.parts` | `gohost.Core.CategoryPage` |
+| Category comics | `categoryComics.load` | `gohost.Core.CategoryComics` |
+| Ranking | `category.ranking`, `categoryComics.ranking.load` | `gohost.Core.RankingComics` |
+| Browse | `explore[i].load`, `loadNext` | `gohost.Core.ExplorePages`, `Explore` |
+| Tag press | `comic.onClickTag` | `gohost.Core.ClickTag` |
+| Details | `comic.loadInfo` | `gohost.Core.Details` |
+| Chapters and page URLs | `comic.loadEp` | `gohost.Core.ChapterImages` |
+| Image request | `comic.onImageLoad`, `comic.onThumbnailLoad` | `gohost.Core.ImageRequest`, `FetchImage`, `FetchThumbnail` |
+| Image response transform | `onResponse` | `gohost.Core.ApplyImageResponse` (inside `doImage`) |
+| Image retry | `onLoadFailed` | `gohost.Core.ImageFallback` (inside `doImage`, at most 4 hops) |
+| Pixel script | `modifyImage` in the config | `gohost.Core.ModifyImage` (inside `doImage`) |
+| Settings read | `settings` | `gohost.Core.Settings` |
+| Setting values | `loadSetting`, `saveSetting` | `gohost.Core.LoadSourceSetting`, `SaveSourceSetting` |
+| Setting callback | a setting of type `callback` | `gohost.Core.CallSettingCallback` |
+| Account declarations | `account.login`, `loginWithWebview`, `loginWithCookies`, `logout` | `gohost.Core.AccountSupport` |
+| Password login | `account.login` | `gohost.Core.LoginAccount` |
+| Webview/cookie login | `account.loginWithWebview`, `loginWithCookies` | `AccountWebviewLogin`, `WebviewStatus`, `WebviewLoginDone`, `LoginWithCookies` |
+| Logout | `account.logout` | `gohost.Core.LogoutAccount` |
+| Favorites declarations | `favorites.multiFolder`, `loadFolders`, `loadComics`, `addOrDelFavorite` | `gohost.Core.FavoritesSupport` |
+| Favorites read | `favorites.loadFolders`, `loadComics` | `FavoriteFolders`, `FavoriteComics` |
+| Favorites write | `favorites.addOrDelFavorite` | `gohost.Core.SetFavorite` |
+| Comment declarations | `comic.loadComments`, `sendComment`, `likeComment` | `CommentsSupported`, `CanSendComment`, `CanLikeComment` |
+| Comment read | `comic.loadComments` | `gohost.Core.Comments` |
+| Comment write | `comic.sendComment` | `gohost.Core.SendComment` |
+| Like | `comic.likeComment` | `gohost.Core.LikeComment` |
+| Check-in | no interface of its own; a setting callback or the source's login state | `CallSettingCallback` (for example `jm`'s `dailyCheckIn`) |
+
+## Read path coverage
+
+`①` contract defined, `②` client implemented, `③` measured. "—" means the client has no such entry.
+The measured column records only what the 2026-12-10 runs or the archived records actually reached; anything without a
+record says "not verified".
+
+| Capability | ① Contract (Core) | ② Nekophage | ② Nekularity | ② nsgo-pilot | ③ Measured (source · result) | Layer |
+|---|---|---|---|---|---|---|
+| Install and version gate | `Install`, `InstallComicEntry`, `minAppVersion` | `app/sources.go`, `internal/collections` | `App/SourcesView.swift` | `app/sources.go` | `jm` 1.9.4, `copy_web_routes` 2.3.2 and `wnacg` 1.4.2 installed at 1.16.0; `picacg` 1.0.6 gates on 1.0.0 | ①②③ |
+| Search options | `SearchOptions`, `DefaultOptions` | `internal/ui/filters.go` | `Core/CoreClient.swift` + search screen | default values only, no option UI | `jm` 1 group of 7; `picacg` 1 group of 4; the other two declare none | ①②③ |
+| Search and paging | `Search` (page 2 uses `loadNext`) | `app/comics.go` | `App/SearchView.swift` | `app/comics.go` | `jm` 80 comics/10 pages, page 2 returns 80; `copy_web_routes` 16/1; `wnacg` 24/29, page 2 returns 24; `picacg` answers `Not logged in` | ①②③ |
+| Category page | `CategoryPage` | `internal/ui/app.go` | `App/CategoryView.swift` | — | `jm` 6 parts; `copy_web_routes` 2; `wnacg` 5; `picacg` 1 | ①②③ |
+| Category comics | `CategoryComics` | `internal/ui/app.go` | `App/CategoryView.swift` | — | `jm` 80 comics/125 pages; `copy_web_routes` 3/265; `wnacg` 20/15415; `picacg` fails inside the source (login) | ①②③ |
+| Ranking | `RankingComics` | `internal/ui/app.go` | `Core/CoreClient.swift` | — | `jm` overall ranking 80/125; `copy_web_routes` daily 20; `wnacg` Day 20/1786 | ①②③ |
+| Browse | `ExplorePages`, `Explore` | `internal/ui/app.go`, `cmd/explorecheck` | `App/BrowseView.swift`, `DiscoverView.swift` | — | `jm` 6 sections ×30; `copy_web_routes` 4 sections; `wnacg` 5 sections; `picacg` declares 5 pages but answers `Not logged in` | ①②③ |
+| Tag press | `ClickTag` | `internal/ui/app.go` | `App/ComicDetailView.swift` | — | `wnacg` "頁數/33P" answers a search action; `jm` and `copy_web_routes` declare none and get an explicit error | ①②③ |
+| Details | `Details` | `internal/ui/app.go` | `App/ComicDetailView.swift` | `app/comics.go` | `jm` 1 chapter/5 tag groups; `copy_web_routes` 7/2; `wnacg` 0 chapters/2 groups (gallery) | ①②③ |
+| Chapters and page URLs | `ChapterImages` | `internal/reader`, `internal/ui` | `App/ReaderView.swift` | `app/comics.go` | `jm` 104 pages; `copy_web_routes` 6; `wnacg` 33 (empty chapter id) | ①②③ |
+| Image request | `ImageRequest`, `FetchImage` | `internal/ui/app.go`, `internal/reader` | `Library/ImageLoader.swift` | `app/comics.go` | all three sources' first image arrived through their own `onImageLoad`; `jm`'s request carries an `onLoadFailed` handle and a pixel script | ①②③ |
+| Image response transform | `ApplyImageResponse` | through `FetchImage` | `Library/ImageLoader.swift` | through `FetchImage` | not verified: none of the four sources declares `onResponse` | ①② |
+| Image retry | `ImageFallback` | through `FetchImage` | `Library/ImageLoader.swift` | through `FetchImage` | not verified: `jm` declares `onLoadFailed` but this run never failed | ①② |
+| Pixel script | `ModifyImage` | through `FetchImage` | `Library/ImageLoader.swift` | through `FetchImage` | `jm`, same image: without the script 80928-byte WebP, with it an 815432-byte PNG 1280×1601 (differential check) | ①②③ |
+| Image download and decode | `FetchImage` / client decode | reader decodes | `Library/ImageLoader.swift` / native decode | reader decodes | `copy_web_routes` JPEG 825×1300, 417413 bytes; `wnacg` WebP 1280×1856, 119132 bytes; `jm` as above. Decoding happened in the probe with Go; no client rendering layer ran this against a real source | ①②③ |
+| Settings read | `Settings` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | `jm` 9 items (4 callbacks), `copy_web_routes` 2, `wnacg` 5, `picacg` 4 | ①②③ |
+| Setting values | `LoadSourceSetting`, `SaveSourceSetting` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | not verified: the run read declarations only and changed no value | ①② |
+| Setting callback | `CallSettingCallback` | `internal/ui/settings.go` | `Library/SourceSettings.swift` | — | 2026-11-23 callback probe: `jm.refreshDomains` succeeded in 110 ms, `wnacg.refreshDomains` in 304 ms; `jm.dailyCheckIn` answered "Please login to check-in" | ①②③ |
+| Account declarations | `AccountSupport` | `internal/ui/settings.go` | `App/SourceSettingsView.swift` | reads the WebView declaration only | `jm` password+logout; `picacg` password+logout; `wnacg` webview+cookies+logout; `copy_web_routes` none | ①②③ |
+| Password login | `LoginAccount` | `internal/ui/settings.go` | `App/SourceSettingsView.swift` | — | not verified: no usable account, no credential submitted | ①② |
+| Webview/cookie login | `AccountWebviewLogin`, `LoginWithCookies` | `internal/browser`, `settings.go` | `Platform/WebviewLoginSession.swift` | `app/login.go`, `app/login_cookies.go` | not verified with a real account; a loopback fixture checked cookie handoff (2026-11-23, 2026-12-07) | ①② |
+| Logout | `LogoutAccount` | `internal/ui/settings.go` | `Core/CoreClient.swift` | — | not verified: needs a signed-in session | ①② |
+| Favorites declarations | `FavoritesSupport` | `internal/ui/favorites.go` | `App/SourceFavoritesView.swift` | — | `jm` multi-folder, listable, readable; `wnacg` the same; `picacg` single folder, readable; `copy_web_routes` none | ①②③ |
+| Favorites read | `FavoriteFolders`, `FavoriteComics` | `internal/ui/favorites.go` | `App/SourceFavoritesView.swift` | — | not verified: `jm` answered `Login expired` (one run returned 1 folder and 0 comics, which is not a pass); `wnacg` answered "member session not verified" | ①② |
+| Comment declarations | `CommentsSupported` and friends | `internal/ui/comments.go` | `App/ComicCommentsView.swift` | — | `jm` read+write; `picacg` read+write+like; `wnacg` and `copy_web_routes` declare none | ①②③ |
+| Comment read | `Comments` | `internal/ui/comments.go` | `App/ComicCommentsView.swift` | — | `jm` anonymously returned 3 comments, maxPage 1 (another run was throttled with 500) | ①②③ |
+| Check-in | setting callback + `isLogged` | `internal/ui/settings.go` (callback button) | `App/SourceSettingsView.swift` | — | not verified: `jm` declares "manual" and "daily" check-in; this run read the declarations and never pressed the button | ①② |
+
+## Write paths: not verified, awaiting authorization
+
+No write path ran. The table states what each would need.
+
+| Capability | ① Contract | ② Client | Why it is not verified, and what verifying needs |
+|---|---|---|---|
+| Favorites write | `SetFavorite` | Nekophage `internal/ui/favorites.go`; Nekularity `App/ComicDetailView.swift`; nsgo-pilot none | Needs a signed-in `jm` or `wnacg` whitelist account; add a favorite, then remove it with the returned `favoriteId` to restore state. The credentials live only in vensrc Actions secrets today |
+| Comment write | `SendComment` | Nekophage `internal/ui/comments.go`; Nekularity `App/ComicCommentsView.swift`; nsgo-pilot none | Needs an account, and the acceptance that some sites cannot delete your own comment; prefer a source that allows deleting, post one test comment and delete it |
+| Like | `LikeComment` | Nekophage `internal/ui/comments.go`; Nekularity `App/ComicCommentsView.swift`; nsgo-pilot none | Needs an account; like and unlike one test comment of your own |
+| Check-in run | setting callback | both desktop and mobile clients have the callback button | Needs a signed-in `jm` account; a check-in changes the site's state for the day and cannot be undone, so it needs its own authorization |
+
+## Run record from 2026-12-10
+
+Read-only probe, host level 1.16.0, Windows. Each source got its own temporary profile; nothing was favorited, commented or
+checked in. A source was run several times on the same day: site throttling interrupts some steps in one run, the table
+aggregates the day, and each run's raw output is in the record directory, so one 500 is not counted as a capability failure.
+Scripts came from the pinned `vensrc` batch `rolling-a24b26e55b1d1951` or the maintained copy in the repository, with SHA-256
+recorded so the same bytes can be rechecked. Raw output stays in the workspace under
+`local-reports/coverage-1210/` and is not committed, because it contains adult titles returned by the sources.
+
+| Source | Version | Script SHA-256 (first 12) | Capabilities that passed | Not passed or not reached |
+|---|---|---|---|---|
+| `jm` (禁漫天堂) | 1.9.4 | `fc26300c3e48` | install, 9 settings, search options, account declarations, favorites declarations, comment declarations, browse 6 sections, category 6 parts, 80 category comics, 80 ranking comics, 80 search results and page 2, details, 104 chapter pages, first image 815432 B PNG 1280×1601 (80928 B WebP without the pixel script), 3 anonymous comments | favorites read (`Login expired`), `onResponse` (not declared), `onLoadFailed` (declared but never triggered), check-in and all three writes |
+| `copy_web_routes` (拷贝漫画) | 2.3.2 | `7a472063e163` | install, 2 settings, browse 4 sections, category 2 parts, 3 category comics, daily ranking 20, search 16, details 7 chapters, 6 chapter pages, first image 417413 B JPEG 825×1300 | no account/favorites/comments declared; no `onResponse`/`onLoadFailed` declared |
+| `wnacg` (绅士漫画) | 1.4.2 | `86df16976e3d` | install, 5 settings, browse 5 sections, category 5 parts, 20 category comics, ranking 20, search 24 and page 2, details 0 chapters/2 groups, tag press, 33 chapter pages, first image 119132 B WebP 1280×1856 | favorites read ("member session not verified"), no comments declared |
+| `picacg` (哔咔) | 1.0.6 | `a404719b7f3f` | install, 4 settings, search options, account declarations, favorites declarations, comment declarations (read+write+like), 5 declared browse pages, 1 category part | browse, category comics and search all stop at `Not logged in`; everything else not reached |
+
+## Other archived evidence
+
+Older records carry the level reported at the time (2026-11-23 was `1.6.3`). Those interfaces have not changed since, but the
+date and the level should still be read as written.
+
+| Date | Record | What it shows | What it does not show |
+|---|---|---|---|
+| 2026-12-07 | `local-reports/vensrc-1.16-level/report.md` and `run-*.log` | `jm` and `copy_web_routes` completed install, search, details, chapters and first-image decode anonymously at 1.16.0; `1.6.3` marked both `too-new`, `1.16.0` marked them `new` | the other capabilities; that run did not expand settings, category, ranking or comments |
+| 2026-11-23 | Nekophage `build/probes/*.log` and `.png` | the client screens really reach search, details, chapters, favorites, comments, browse and category: with a loopback fixture, 1 favorite, 1 comment, 2 browse sections, 1 category part with 2 values | real site behaviour; a fixture source does not verify site answers |
+| 2026-11-23 | Nekophage `build/probes/callbacks.log` | the real-source setting callback path works: `jm`, `wnacg`, `copy_manga` and others have successful calls; `jm.dailyCheckIn` returns the source's own error when signed out | a successful check-in after signing in; any write authorization |
+| 2026-12-07 | nsgo-pilot `reports/ui/` | search, details, reading, login and image decode screens against a loopback source | real sources; the report itself says installing online sources was not measured on that machine |
+| 2026-12-07 | Nekularity `docs/UNVERIFIED.md` | the same Core's desktop path can be cited; a real-source run on iOS has not been done | iOS devices and real accounts |
+
+## How to recheck
+
+Core contract:
+
+```sh
+go vet ./... && go test -count=1 ./... && sh scripts/check-docs.sh
+```
+
+The probe is a throwaway program under Nekophage `build/xprobe-116` (`build/` is gitignored and not committed). It opens Core
+through Nekophage's own host wiring, installs a subscription entry at the client's level, then calls the read-only interfaces
+one by one. Re-running it means pointing `surface` at the same script and entry; the script's SHA-256 must match the table
+above, otherwise the site may be unchanged while the bytes are not.
+
+## Still unverified, and what needs a decision
+
+- Favorites read, favorites write, comment write, likes and check-in all need a signed-in account. The whitelist credentials
+  exist only as vensrc Actions secrets; this machine has none.
+- `onResponse` and `onLoadFailed`: no source here declares the first, and nothing triggered the second; only offline contract
+  tests cover them.
+- Browse cursor paging and multi-page browses: all four sources returned `maxPage 0` with no cursor, so they were not measured.
+- Client rendering: image decode happened inside the probe; Nekophage, Nekularity and nsgo-pilot did not each re-run their own
+  rendering layer against a real source's first image.
+- Decisions for the owner: whether to authorize one read-only favorites run with a whitelist account; whether to authorize one
+  reversible write (favorites add/remove first, comments and check-in after); and which account to use.
