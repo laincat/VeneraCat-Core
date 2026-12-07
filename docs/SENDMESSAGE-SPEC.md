@@ -192,6 +192,12 @@ Go 版:Core 提供**纯内存位图**(RGBA)和这组操作;图片解码/编码�
 1. 取第一行以 `class ` 开头且含 `extends ComicSource` 的行,得到类名。(源文件格式约束)
 2. 在一个 IIFE 里执行整份源码并 `new ClassName()`;读 `name/key/version/minAppVersion/url`。
 3. `key` 必须匹配 `^[a-zA-Z0-9_]+$`;`name/key/version` 必填;`minAppVersion` 大于应用版本则拒绝。
+
+   这里的「应用版本」由客户端提供(`gohost.Options.AppVersion`、`mobile` 配置的 `appVersion`)。
+   `comic/js/source.go` 的 `CoreVersion` 是视频插件 `minCoreVersion` 的门槛,与漫画源的 `minAppVersion` 不是同一件事,当前保持 `1.0.0`。
+   Nekophage、Nekularity 与 nsgo-pilot 现报告 `1.16.0`。已验证范围只有两条:`jm` 1.9.4 与 `copy_web_routes` 2.3.2
+   在固定 `vensrc` 批次 `rolling-a24b26e55b1d1951` 下匿名跑通安装、搜索、详情、章节与首图解码。1.16.0 新增的其余能力未逐一验证,
+   因此这不是完整兼容 1.16.0 的声明;宿主缺少的接口仍在实际调用处失败并给出源自己的错误。
 4. 注册到 `ComicSource.sources[key]`;读 `data`;若存在 `init` 则 `await init()`。
 5. 之后所有功能调用形如 `ComicSource.sources[key].<path>(args)`:
    `search.load(keyword, option, page)` / `search.loadNext(keyword, option, next)`、
