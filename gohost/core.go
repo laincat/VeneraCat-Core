@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	_ "image/gif"  // registered so a modifyImage script can read gif bytes
 	_ "image/jpeg" // and jpeg, which is what most pages serve
 	"image/png"
@@ -1481,14 +1482,11 @@ func (c *Core) modifyImage(ctx context.Context, key, script string, data []byte)
 	if w <= 0 || h <= 0 || int64(w)*int64(h) > maxModifyPixels {
 		return nil, fmt.Errorf("core: modifyImage: %dx%d is out of range", w, h)
 	}
-	pix := make([]byte, w*h*4)
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			r, g, b, a := img.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
-			i := (y*w + x) * 4
-			pix[i], pix[i+1], pix[i+2], pix[i+3] = byte(r>>8), byte(g>>8), byte(b>>8), byte(a>>8)
-		}
-	}
+	// draw.Draw converts every source format in one pass. Reading pixels
+	// through img.At is the same result but one interface call per pixel.
+	rgbaIn := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(rgbaIn, rgbaIn.Bounds(), img, bounds.Min, draw.Src)
+	pix := rgbaIn.Pix
 	rt, err := c.reg.Comic(key)
 	if err != nil {
 		return nil, err

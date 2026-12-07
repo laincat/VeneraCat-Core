@@ -81,7 +81,6 @@ type fakeUI struct {
 	mu       sync.Mutex
 	messages []string
 	selected *int
-	invoked  chan struct{}
 }
 
 func (u *fakeUI) ShowMessage(m string) {
