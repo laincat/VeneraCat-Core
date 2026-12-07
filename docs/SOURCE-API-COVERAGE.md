@@ -97,7 +97,7 @@
 | 能力点 | ① 契约 | ② 客户端 | 结果、原因与验证条件 |
 |---|---|---|---|
 | 收藏写入 | `SetFavorite` | Nekophage `internal/ui/favorites.go`；Nekularity `App/ComicDetailView.swift`；nsgo-pilot 无 | **已实测并已还原，仅 `copy_manga_multi_accounts` 1.4.1 一站**，vensrc 运行 [47858547524](https://github.com/laincat/vensrc/actions/runs/47858547524)，记录见 vensrc `reports/WRITE_PROBE.md`：用 `favorites.loadFolders` 逐账号回报 0/1 判定，状态 0 → 1 → 0，加与删均 passed，`read-restored` 确认回到写入前原状。这不等于「全部源已验」。另：`baozi` 增删接口虽在，但写入返回 200 后收藏计数 1→1→1 未变且无状态查询接口，结果不可判定，已停止不再试 |
-| 评论写入 | `SendComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | **阻塞，不再等授权**：接口存在（`comic.sendComment`），但 Core 与白名单内已审阅源都没有删除评论的接口，发出即不可还原；因此不实测、不发送任何评论。vensrc 的一次性写入任务也把它固定记为阻塞 |
+| 评论写入 | `SendComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | **阻塞，不再等授权**：接口存在（`comic.sendComment`），但 Core 与白名单内已审阅源都没有删除评论的接口，发出即不可还原；因此不实测、不发送任何评论。vensrc 的一次性写入任务也把它固定记为阻塞，并已把 `comic.sendComment` 从允许写路径里移除 |
 | 点赞 | `LikeComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | 需要账号；选一条自己发的测试评论点赞再取消 |
 | 签到执行 | 设置回调 | 两个桌面/移动客户端都有回调按钮 | 仍未验证：只有 `jm` 实现（`settings.dailyCheckIn.callback`），本次 `account.login` 失败（`http_error`）、随后 `auth_required`，没有任何签到写入；容器内会话不支持，不再重试，也不再挂「待授权」。要验写入「需真实客户端手动一次」；签到经服务端记账、不可撤销，真跑时证据如实记为未还原 |
 
@@ -127,6 +127,7 @@
 | 2026-12-07 | `local-reports/vensrc-1.16-level/report.md` 与 `run-*.log` | `jm`、`copy_web_routes` 在 1.16.0 下匿名跑通安装、搜索、详情、章节、首图解码；`1.6.3` 对两条源均为 `too-new`，`1.16.0` 为 `new` | 其余能力；当时未逐项展开设置、分类、排行、评论 |
 | 2026-11-23 | Nekophage `build/probes/*.log` 与 `.png` | 客户端界面确实接上了搜索、详情、章节、收藏、评论、浏览、分类：用回环夹具源，收藏 1 条、评论 1 条、浏览 2 段、分类 1 组 2 值 | 真实站点行为；夹具源不验证站点响应 |
 | 2026-11-23 | Nekophage `build/probes/callbacks.log` | 真实源的设置回调链路可用：`jm`、`wnacg`、`copy_manga` 等回调有成功记录；`jm.dailyCheckIn` 在未登录时返回源自己的错误 | 登录后的签到成功；写路径授权 |
+| 2026-12-07 | vensrc 一次性写入：收藏运行 [47858547524](https://github.com/laincat/vensrc/actions/runs/47858547524)、签到运行 [47860327769](https://github.com/laincat/vensrc/actions/runs/47860327769) 与 `reports/WRITE_PROBE.md` | 收藏在 `copy_manga_multi_accounts` 上 0 → 1 → 0 并回到写入前原状；签到未写入（登录 `http_error`、随后 `auth_required`）；评论一条未发 | 不等于全部源已验证；artifact 只保留 30 天，长期引用 `reports/WRITE_PROBE.md` |
 | 2026-12-07 | nsgo-pilot `reports/ui/` | 回环源下的搜索、详情、阅读、登录与图片解码界面流程 | 真实源；该报告自己写明线上源安装未在本机实测 |
 | 2026-12-07 | Nekularity `docs/UNVERIFIED.md` | 同一 Core 的桌面路径证据可复用；iOS 侧真实源实跑未做 | iOS 真机与真实账号 |
 
