@@ -64,11 +64,11 @@
 |---|---|---|---|---|---|---|
 | 安装与版本门槛 | `Install`、`InstallComicEntry`、`minAppVersion` | `app/sources.go`、`internal/collections` | `App/SourcesView.swift` | `app/sources.go` | `jm` 1.9.4、`copy_web_routes` 2.3.2、`wnacg` 1.4.2 均在 1.16.0 下安装成功；`picacg` 1.0.6 门槛 1.0.0 | ①②③ |
 | 搜索选项 | `SearchOptions`、`DefaultOptions` | `internal/ui/filters.go` | `Core/CoreClient.swift` + 搜索页 | 仅取默认值，无选项界面 | `jm` 1 组 7 值；`picacg` 1 组 4 值；另两条源声明 0 组 | ①②③ |
-| 搜索与翻页 | `Search`（第 2 页走 `loadNext`） | `app/comics.go` | `App/SearchView.swift` | `app/comics.go` | `jm` 80 条/10 页，第 2 页 80 条；`copy_web_routes` 16 条/1 页；`wnacg` 24 条/29 页，第 2 页 24 条；`picacg` 返回 `Not logged in` | ①②③ |
+| 搜索与翻页 | `Search`（第 2 页走 `loadNext`） | `app/comics.go` | `App/SearchView.swift` | `app/comics.go` | `jm` 80 条/10 页，第 2 页 80 条；`copy_web_routes` 16 条/1 页；`wnacg` 24 条/29 页，第 2 页 24 条；`picacg` 匿名被拒（`Not logged in`），带登录路径见 vensrc 巡检 [47297549856](https://github.com/laincat/vensrc/actions/runs/47297549856)：20 项 | ①②③ |
 | 分类页 | `CategoryPage` | `internal/ui/app.go` 分类页 | `App/CategoryView.swift` | — | `jm` 6 组；`copy_web_routes` 2 组；`wnacg` 5 组；`picacg` 1 组 | ①②③ |
-| 分类内容 | `CategoryComics` | `internal/ui/app.go` | `App/CategoryView.swift` | — | `jm` 80 条/125 页；`copy_web_routes` 3 条/265 页；`wnacg` 20 条/15415 页；`picacg` 被源自身报错（需登录） | ①②③ |
+| 分类内容 | `CategoryComics` | `internal/ui/app.go` | `App/CategoryView.swift` | — | `jm` 80 条/125 页；`copy_web_routes` 3 条/265 页；`wnacg` 20 条/15415 页；`picacg` 匿名读取由源自身报错（需登录） | ①②③ |
 | 排行页 | `RankingComics` | `internal/ui/app.go` | `Core/CoreClient.swift` | — | `jm` 總排行 80 条/125 页；`copy_web_routes` 日榜 20 条；`wnacg` Day 20 条/1786 页 | ①②③ |
-| 探索/浏览 | `ExplorePages`、`Explore` | `internal/ui/app.go`、`cmd/explorecheck` | `App/BrowseView.swift`、`DiscoverView.swift` | — | `jm` 6 段×30 条；`copy_web_routes` 4 段；`wnacg` 5 段；`picacg` 声明 5 页但 `Not logged in` | ①②③ |
+| 探索/浏览 | `ExplorePages`、`Explore` | `internal/ui/app.go`、`cmd/explorecheck` | `App/BrowseView.swift`、`DiscoverView.swift` | — | `jm` 6 段×30 条；`copy_web_routes` 4 段；`wnacg` 5 段；`picacg` 声明 5 页，匿名读取为 `Not logged in` | ①②③ |
 | 标签点击 | `ClickTag` | `internal/ui/app.go` | `App/ComicDetailView.swift` | — | `wnacg`「頁數/33P」返回 search 动作；`jm` 与 `copy_web_routes` 未声明，返回明确错误 | ①②③ |
 | 详情 | `Details` | `internal/ui/app.go` | `App/ComicDetailView.swift` | `app/comics.go` | `jm` 1 章/5 组标签；`copy_web_routes` 7 章/2 组；`wnacg` 0 章/2 组（画廊型） | ①②③ |
 | 章节与页地址 | `ChapterImages` | `internal/reader`、`internal/ui` | `App/ReaderView.swift` | `app/comics.go` | `jm` 104 页；`copy_web_routes` 6 页；`wnacg` 33 页（空章节 id） | ①②③ |
@@ -90,30 +90,30 @@
 | 评论读取 | `Comments` | `internal/ui/comments.go` | `App/ComicCommentsView.swift` | — | `jm` 匿名读到 3 条、maxPage 1（另一次被 500 限流） | ①②③ |
 | 签到 | 设置回调 + `isLogged` | `internal/ui/settings.go`（回调按钮） | `App/SourceSettingsView.swift` | — | 未验证：`jm` 声明「手动签到」与「每日自动签到」，本次只读取声明，没有按下签到 | ①② |
 
-## 写路径：未验证，待授权
+## 写路径：未验证或阻塞
 
-写路径本次一律没有执行。下表写清每一项要验需要什么条件。
+写路径本次一律没有执行。评论写入是阻塞而不是待授权；其余项的验证条件如下，其中收藏与签到正由 vensrc 的一次性写入任务验证，不在本机重复。
 
 | 能力点 | ① 契约 | ② 客户端 | 未验证的原因与验证条件 |
 |---|---|---|---|
-| 收藏写入 | `SetFavorite` | Nekophage `internal/ui/favorites.go`；Nekularity `App/ComicDetailView.swift`；nsgo-pilot 无 | 需要一个已登录的 `jm` 或 `wnacg` 白名单账号；一次加收藏再用 `favoriteId` 删除，恢复原状；现有凭据只在 vensrc Actions 的 secret 里 |
-| 评论写入 | `SendComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | 需要账号；且要接受「部分站点不能删除自己发的评论」；建议只在允许删除的源上发一条测试评论并删除 |
+| 收藏写入 | `SetFavorite` | Nekophage `internal/ui/favorites.go`；Nekularity `App/ComicDetailView.swift`；nsgo-pilot 无 | 由 vensrc 的一次性写入任务验证（拷贝漫画主号，加收藏后删除并核对回到原状）；本机不再重复，避免同账号双头写入 |
+| 评论写入 | `SendComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | **阻塞，不再等授权**：接口存在（`comic.sendComment`），但 Core 与白名单内已审阅源都没有删除评论的接口，发出即不可还原；因此不实测、不发送任何评论。vensrc 的一次性写入任务也把它固定记为阻塞 |
 | 点赞 | `LikeComment` | Nekophage `internal/ui/comments.go`；Nekularity `App/ComicCommentsView.swift`；nsgo-pilot 无 | 需要账号；选一条自己发的测试评论点赞再取消 |
-| 签到执行 | 设置回调 | 两个桌面/移动客户端都有回调按钮 | 需要已登录的 `jm` 账号；签到改变站点当日状态且不可撤销，必须单独授权 |
+| 签到执行 | 设置回调 | 两个桌面/移动客户端都有回调按钮 | 由 vensrc 的一次性写入任务验证（禁漫天堂账号，签到经服务端记账、不可撤销，证据里如实记为未还原）；本机不再重复 |
 
 ## 本次实测记录（2026-12-10）
 
 只读探针，宿主级别 1.16.0，Windows。每条源独立临时资料目录；不写收藏、不发评论、不按签到。
 同一源当天分多次运行：站点限流会打断某次的部分步骤，表按当天汇总，逐次原始输出在记录目录里，不把某次的 500 当成能力失败。
 脚本按固定批次 `vensrc` `rolling-a24b26e55b1d1951` 或仓库内维护版取用，SHA-256 一并记录，便于复核同一份字节。
-原始输出留在工作区 `local-reports/coverage-1210/`（不入库，因为含源返回的成人内容标题）。
+原始输出留在工作区 `local-reports/coverage-1210/`（不入库，因为含源返回的成人内容标题）。`picacg` 一行另引 2026-12-04 的 vensrc 带登录巡检，宿主是 VeneraX，不是 1.16.0 客户端，已在该行注明。
 
 | 源 | 版本 | 脚本 SHA-256（前 12 位） | 通过的能力点 | 未通过或未到达 |
 |---|---|---|---|---|
 | `jm`（禁漫天堂） | 1.9.4 | `fc26300c3e48` | 安装、设置 9 项、搜索选项、账号声明、收藏声明、评论声明、探索 6 段、分类 6 组、分类内容 80 条、排行 80 条、搜索 80 条与第 2 页、详情、章节 104 页、首图 815432 B PNG 1280×1601（去掉像素脚本则为 80928 B WebP）、匿名评论 3 条 | 收藏读取（`Login expired`）、`onResponse`（源未声明）、`onLoadFailed`（声明了但未触发）、签到与三条写路径 |
 | `copy_web_routes`（拷贝漫画） | 2.3.2 | `7a472063e163` | 安装、设置 2 项、探索 4 段、分类 2 组、分类内容 3 条、排行日榜 20 条、搜索 16 条、详情 7 章、章节 6 页、首图 417413 B JPEG 825×1300 | 账号/收藏/评论均未声明；`onResponse`/`onLoadFailed` 未声明 |
 | `wnacg`（绅士漫画） | 1.4.2 | `86df16976e3d` | 安装、设置 5 项、探索 5 段、分类 5 组、分类内容 20 条、排行 20 条、搜索 24 条与第 2 页、详情 0 章 2 组、标签点击、章节 33 页、首图 119132 B WebP 1280×1856 | 收藏读取（`会员会话未验证`）、评论未声明 |
-| `picacg`（哔咔） | 1.0.6 | `a404719b7f3f` | 安装、设置 4 项、搜索选项、账号声明、收藏声明、评论声明（读+写+赞）、探索声明 5 页、分类 1 组 | 探索、分类内容、搜索均在网络读取处返回 `Not logged in`；其余未到达 |
+| `picacg`（哔咔） | 1.0.6 | `a404719b7f3f` | 本机匿名：安装、设置 4 项、搜索选项、账号声明、收藏声明、评论声明（读+写+赞）、探索声明 5 页、分类 1 组。带登录整链另有 vensrc 巡检 [47297549856](https://github.com/laincat/vensrc/actions/runs/47297549856)（2026-12-04）：搜索 20 项、详情来自搜索、章节来自详情、实下 310051 字节并解码 1280×1870，资格 authenticated / extended | 本机匿名：探索、分类内容、搜索在网络读取处返回 `Not logged in`。那条带登录整链跑在 vensrc 的 VeneraX 上，不是 1.16.0 客户端；客户端带登录界面实跑仍未做 |
 
 ## 已归档的其他证据
 
@@ -141,8 +141,9 @@ go vet ./... && go test -count=1 ./... && sh scripts/check-docs.sh
 
 ## 仍未验证与需要决定的事
 
-- 收藏读取、收藏写入、评论写入、点赞、签到：都需要已登录账号。现有白名单凭据只在 vensrc Actions 的 secret 里，本机没有。
+- 收藏读取、收藏写入、签到：由 vensrc 的一次性写入任务（`account-write-probe.yml`）验证，证据交回后再补这三行；在那之前本页保持未验证，本机不再拿凭据跑账号路径。评论写入是阻塞而不是待验，理由见上表。
 - `onResponse`、`onLoadFailed`：四条源都没有声明前者，后者没有被触发；只有离线契约测试。
 - 探索的游标翻页与多页浏览：四条源的浏览都返回 `maxPage 0`、无游标，未实测。
 - 客户端渲染层：图片解码在探针内完成；Nekophage、Nekularity、nsgo-pilot 各自渲染层对真实源的首图显示未单独复跑。
-- 需要老板决定：是否授权用白名单账号跑一次只读收藏；是否授权一次可回滚的写路径（收藏加删优先，评论与签到其次）；以及用哪个账号。
+- `picacg` 的带登录证据目前只有 vensrc VeneraX 的巡检；1.16.0 客户端的带登录搜索、详情、章节、图片仍未在客户端界面里实跑。
+- 需要老板决定：是否要给 `picacg` 补一次 1.16.0 客户端的带登录实跑；以及是否专门挑一条声明 `onResponse` 的源补测图片响应变换。收藏读/写、签到与评论写入都不再需要本机授权：前两个等 vensrc 回证，评论写入固定阻塞。

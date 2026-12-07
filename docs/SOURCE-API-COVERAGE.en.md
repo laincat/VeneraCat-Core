@@ -66,11 +66,11 @@ record says "not verified".
 |---|---|---|---|---|---|---|
 | Install and version gate | `Install`, `InstallComicEntry`, `minAppVersion` | `app/sources.go`, `internal/collections` | `App/SourcesView.swift` | `app/sources.go` | `jm` 1.9.4, `copy_web_routes` 2.3.2 and `wnacg` 1.4.2 installed at 1.16.0; `picacg` 1.0.6 gates on 1.0.0 | ①②③ |
 | Search options | `SearchOptions`, `DefaultOptions` | `internal/ui/filters.go` | `Core/CoreClient.swift` + search screen | default values only, no option UI | `jm` 1 group of 7; `picacg` 1 group of 4; the other two declare none | ①②③ |
-| Search and paging | `Search` (page 2 uses `loadNext`) | `app/comics.go` | `App/SearchView.swift` | `app/comics.go` | `jm` 80 comics/10 pages, page 2 returns 80; `copy_web_routes` 16/1; `wnacg` 24/29, page 2 returns 24; `picacg` answers `Not logged in` | ①②③ |
+| Search and paging | `Search` (page 2 uses `loadNext`) | `app/comics.go` | `App/SearchView.swift` | `app/comics.go` | `jm` 80 comics/10 pages, page 2 returns 80; `copy_web_routes` 16/1; `wnacg` 24/29, page 2 returns 24; `picacg` refuses anonymously (`Not logged in`), and the signed-in path is in vensrc run [47297549856](https://github.com/laincat/vensrc/actions/runs/47297549856): 20 comics | ①②③ |
 | Category page | `CategoryPage` | `internal/ui/app.go` | `App/CategoryView.swift` | — | `jm` 6 parts; `copy_web_routes` 2; `wnacg` 5; `picacg` 1 | ①②③ |
-| Category comics | `CategoryComics` | `internal/ui/app.go` | `App/CategoryView.swift` | — | `jm` 80 comics/125 pages; `copy_web_routes` 3/265; `wnacg` 20/15415; `picacg` fails inside the source (login) | ①②③ |
+| Category comics | `CategoryComics` | `internal/ui/app.go` | `App/CategoryView.swift` | — | `jm` 80 comics/125 pages; `copy_web_routes` 3/265; `wnacg` 20/15415; `picacg` fails anonymously inside the source (login) | ①②③ |
 | Ranking | `RankingComics` | `internal/ui/app.go` | `Core/CoreClient.swift` | — | `jm` overall ranking 80/125; `copy_web_routes` daily 20; `wnacg` Day 20/1786 | ①②③ |
-| Browse | `ExplorePages`, `Explore` | `internal/ui/app.go`, `cmd/explorecheck` | `App/BrowseView.swift`, `DiscoverView.swift` | — | `jm` 6 sections ×30; `copy_web_routes` 4 sections; `wnacg` 5 sections; `picacg` declares 5 pages but answers `Not logged in` | ①②③ |
+| Browse | `ExplorePages`, `Explore` | `internal/ui/app.go`, `cmd/explorecheck` | `App/BrowseView.swift`, `DiscoverView.swift` | — | `jm` 6 sections ×30; `copy_web_routes` 4 sections; `wnacg` 5 sections; `picacg` declares 5 pages and answers `Not logged in` anonymously | ①②③ |
 | Tag press | `ClickTag` | `internal/ui/app.go` | `App/ComicDetailView.swift` | — | `wnacg` "頁數/33P" answers a search action; `jm` and `copy_web_routes` declare none and get an explicit error | ①②③ |
 | Details | `Details` | `internal/ui/app.go` | `App/ComicDetailView.swift` | `app/comics.go` | `jm` 1 chapter/5 tag groups; `copy_web_routes` 7/2; `wnacg` 0 chapters/2 groups (gallery) | ①②③ |
 | Chapters and page URLs | `ChapterImages` | `internal/reader`, `internal/ui` | `App/ReaderView.swift` | `app/comics.go` | `jm` 104 pages; `copy_web_routes` 6; `wnacg` 33 (empty chapter id) | ①②③ |
@@ -92,16 +92,17 @@ record says "not verified".
 | Comment read | `Comments` | `internal/ui/comments.go` | `App/ComicCommentsView.swift` | — | `jm` anonymously returned 3 comments, maxPage 1 (another run was throttled with 500) | ①②③ |
 | Check-in | setting callback + `isLogged` | `internal/ui/settings.go` (callback button) | `App/SourceSettingsView.swift` | — | not verified: `jm` declares "manual" and "daily" check-in; this run read the declarations and never pressed the button | ①② |
 
-## Write paths: not verified, awaiting authorization
+## Write paths: unverified or blocked
 
-No write path ran. The table states what each would need.
+No write path ran. Comment write is blocked rather than awaiting authorization; the rest states what verifying needs, and
+favorites and check-in are being verified by vensrc's one-shot write task rather than repeated here.
 
 | Capability | ① Contract | ② Client | Why it is not verified, and what verifying needs |
 |---|---|---|---|
-| Favorites write | `SetFavorite` | Nekophage `internal/ui/favorites.go`; Nekularity `App/ComicDetailView.swift`; nsgo-pilot none | Needs a signed-in `jm` or `wnacg` whitelist account; add a favorite, then remove it with the returned `favoriteId` to restore state. The credentials live only in vensrc Actions secrets today |
-| Comment write | `SendComment` | Nekophage `internal/ui/comments.go`; Nekularity `App/ComicCommentsView.swift`; nsgo-pilot none | Needs an account, and the acceptance that some sites cannot delete your own comment; prefer a source that allows deleting, post one test comment and delete it |
+| Favorites write | `SetFavorite` | Nekophage `internal/ui/favorites.go`; Nekularity `App/ComicDetailView.swift`; nsgo-pilot none | Verified by vensrc's one-shot write task (copy manga's main account: add, then remove, checking the original state); not repeated here, to avoid two writers on one account |
+| Comment write | `SendComment` | Nekophage `internal/ui/comments.go`; Nekularity `App/ComicCommentsView.swift`; nsgo-pilot none | **Blocked, not awaiting authorization**: the interface exists (`comic.sendComment`), but neither Core nor any reviewed source in the whitelist has an interface to delete a comment, so posting cannot be undone. It is not tested and no comment is sent; vensrc's one-shot write task records it as blocked for the same reason |
 | Like | `LikeComment` | Nekophage `internal/ui/comments.go`; Nekularity `App/ComicCommentsView.swift`; nsgo-pilot none | Needs an account; like and unlike one test comment of your own |
-| Check-in run | setting callback | both desktop and mobile clients have the callback button | Needs a signed-in `jm` account; a check-in changes the site's state for the day and cannot be undone, so it needs its own authorization |
+| Check-in run | setting callback | both desktop and mobile clients have the callback button | Verified by vensrc's one-shot write task (the jm account; the server books it and it cannot be undone, so the evidence records it as not restored); not repeated here |
 
 ## Run record from 2026-12-10
 
@@ -110,14 +111,15 @@ checked in. A source was run several times on the same day: site throttling inte
 aggregates the day, and each run's raw output is in the record directory, so one 500 is not counted as a capability failure.
 Scripts came from the pinned `vensrc` batch `rolling-a24b26e55b1d1951` or the maintained copy in the repository, with SHA-256
 recorded so the same bytes can be rechecked. Raw output stays in the workspace under
-`local-reports/coverage-1210/` and is not committed, because it contains adult titles returned by the sources.
+`local-reports/coverage-1210/` and is not committed, because it contains adult titles returned by the sources. The `picacg`
+row also cites a signed-in vensrc run from 2026-12-04 whose host is VeneraX, not a 1.16.0 client; the row says so.
 
 | Source | Version | Script SHA-256 (first 12) | Capabilities that passed | Not passed or not reached |
 |---|---|---|---|---|
 | `jm` (禁漫天堂) | 1.9.4 | `fc26300c3e48` | install, 9 settings, search options, account declarations, favorites declarations, comment declarations, browse 6 sections, category 6 parts, 80 category comics, 80 ranking comics, 80 search results and page 2, details, 104 chapter pages, first image 815432 B PNG 1280×1601 (80928 B WebP without the pixel script), 3 anonymous comments | favorites read (`Login expired`), `onResponse` (not declared), `onLoadFailed` (declared but never triggered), check-in and all three writes |
 | `copy_web_routes` (拷贝漫画) | 2.3.2 | `7a472063e163` | install, 2 settings, browse 4 sections, category 2 parts, 3 category comics, daily ranking 20, search 16, details 7 chapters, 6 chapter pages, first image 417413 B JPEG 825×1300 | no account/favorites/comments declared; no `onResponse`/`onLoadFailed` declared |
 | `wnacg` (绅士漫画) | 1.4.2 | `86df16976e3d` | install, 5 settings, browse 5 sections, category 5 parts, 20 category comics, ranking 20, search 24 and page 2, details 0 chapters/2 groups, tag press, 33 chapter pages, first image 119132 B WebP 1280×1856 | favorites read ("member session not verified"), no comments declared |
-| `picacg` (哔咔) | 1.0.6 | `a404719b7f3f` | install, 4 settings, search options, account declarations, favorites declarations, comment declarations (read+write+like), 5 declared browse pages, 1 category part | browse, category comics and search all stop at `Not logged in`; everything else not reached |
+| `picacg` (哔咔) | 1.0.6 | `a404719b7f3f` | locally anonymous: install, 4 settings, search options, account declarations, favorites declarations, comment declarations (read+write+like), 5 declared browse pages, 1 category part. The signed-in chain has separate evidence in vensrc run [47297549856](https://github.com/laincat/vensrc/actions/runs/47297549856) (2026-12-04): 20 search results, details from search, chapters from details, 310051 bytes downloaded and decoded at 1280×1870, entitlement authenticated / extended | locally anonymous: browse, category comics and search stop at `Not logged in`. That signed-in chain ran on vensrc's VeneraX, not a 1.16.0 client; the client's signed-in screens have not run it yet |
 
 ## Other archived evidence
 
@@ -147,12 +149,16 @@ above, otherwise the site may be unchanged while the bytes are not.
 
 ## Still unverified, and what needs a decision
 
-- Favorites read, favorites write, comment write, likes and check-in all need a signed-in account. The whitelist credentials
-  exist only as vensrc Actions secrets; this machine has none.
+- Favorites read, favorites write and check-in are being verified by vensrc's one-shot write task (`account-write-probe.yml`);
+  these rows stay unverified until its evidence arrives, and this machine no longer runs credential paths. Comment write is
+  blocked rather than pending, for the reason in the table above.
 - `onResponse` and `onLoadFailed`: no source here declares the first, and nothing triggered the second; only offline contract
   tests cover them.
 - Browse cursor paging and multi-page browses: all four sources returned `maxPage 0` with no cursor, so they were not measured.
 - Client rendering: image decode happened inside the probe; Nekophage, Nekularity and nsgo-pilot did not each re-run their own
   rendering layer against a real source's first image.
-- Decisions for the owner: whether to authorize one read-only favorites run with a whitelist account; whether to authorize one
-  reversible write (favorites add/remove first, comments and check-in after); and which account to use.
+- `picacg` signed-in evidence exists only from vensrc's VeneraX run; its signed-in search, details, chapters and images have
+  not run inside a 1.16.0 client yet.
+- Decisions for the owner: whether to add one signed-in run of `picacg` inside a 1.16.0 client, and whether to pick a source
+  that declares `onResponse` to measure the image response transform. Favorites read/write, check-in and comment write need
+  no authorization on this machine: the first two await vensrc's evidence and comment write stays blocked.
