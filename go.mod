@@ -7,7 +7,7 @@ require (
 	github.com/andybalholm/cascadia v1.3.6-0.20261204000020-49b015f4323c
 	github.com/antchfx/htmlquery v1.3.8-0.20261107161933-2c9352a08e10
 	github.com/antchfx/xpath v1.3.10-0.20261112055513-f4198ffdacf7
-	github.com/ebitengine/purego v0.12.0-alpha.2.0.20261126014022-819b54d8a7a2
+	github.com/ebitengine/purego v0.12.0-alpha.2.0.20261208041630-2b5f3743a7eb
 	golang.org/x/net v0.63.1-0.20261130221642-b0d03812f6bf
 	golang.org/x/text v0.44.1-0.20261117190556-9e7a977af666
 	modernc.org/sqlite v1.64.1-0.20261207175558-04bfdfd36adb
