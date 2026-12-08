@@ -2,9 +2,10 @@
 
 [English](SOURCE-API-COVERAGE.en.md) | 简体中文
 
-三个客户端都向源报告源 API 级别 `1.16.0`。这个级别是客户端传给 Core 的应用版本（`gohost.Options.AppVersion`），
+三个客户端都向源报告源 API 级别 `1.17.0`。这个级别是客户端传给 Core 的应用版本（`gohost.Options.AppVersion`），
 由源的 `minAppVersion` 与它比较；Core 自己没有漫画源的级别常量。级别说明见
-[sendMessage 接口](SENDMESSAGE-SPEC.md) 第 7 节。
+[sendMessage 接口](SENDMESSAGE-SPEC.md) 第 7 节，1.17.0 相对 1.16.0 的差异见
+[源 API 级别](SOURCE-API-LEVELS.md)——两者能力面相同，所以本页的 1.16.0 实测证据仍然适用。
 
 本页回答一个更窄的问题：**1.16.0 的哪些能力真的被验过，证据是什么，哪条源。**
 它把「契约已定义」「客户端已实现」「已实测」分开写，不把前两层当成第三层。
