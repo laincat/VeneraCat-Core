@@ -2,9 +2,11 @@
 
 [简体中文](SOURCE-API-COVERAGE.md) | English
 
-All three clients report source API level `1.16.0` to sources. That level is the application version a client hands to Core
+All three clients report source API level `1.17.0` to sources. That level is the application version a client hands to Core
 (`gohost.Options.AppVersion`), which is compared with a source's `minAppVersion`; Core has no comic-source level constant of
-its own. The level itself is described in section 7 of the [sendMessage specification](SENDMESSAGE-SPEC.en.md).
+its own. The level itself is described in section 7 of the [sendMessage specification](SENDMESSAGE-SPEC.en.md), and what
+1.17.0 changes against 1.16.0 is on the [source API levels](SOURCE-API-LEVELS.en.md) page — the two levels expose the same
+surface, so the 1.16.0 evidence below still applies.
 
 This page answers a narrower question: **which 1.16.0 capabilities have actually been verified, with what evidence, from which
 source.** It keeps "contract defined", "client implemented" and "measured" apart, and never treats the first two as the third.

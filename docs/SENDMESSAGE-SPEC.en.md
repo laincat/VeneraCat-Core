@@ -194,10 +194,12 @@ The official `ComicSourceParser` works by **concatenating JS strings and evaluat
 
    That app version is supplied by the client (`gohost.Options.AppVersion`, or `appVersion` in the `mobile` configuration).
    `CoreVersion` in `comic/js/source.go` is the `minCoreVersion` gate for video plugins, not the comic `minAppVersion` gate, and stays `1.0.0`.
-   Nekophage, Nekularity and nsgo-pilot now report `1.16.0`. Exactly two sources are verified at that level: `jm` 1.9.4 and
-   `copy_web_routes` 2.3.2 ran anonymously through install, search, details, chapters and a first-image decode on the fixed `vensrc`
-   batch `rolling-a24b26e55b1d1951`. The rest of what 1.16.0 adds is unverified, so this is not a claim of complete 1.16.0
-   compatibility; an interface the host lacks still fails at the call that needs it, with the source's own error.
+   Nekophage, Nekularity and nsgo-pilot now report `1.17.0`. 1.17.0 adds no source interface; what separates the two levels is on
+   the [source API levels](SOURCE-API-LEVELS.en.md) page. Exactly three sources are verified at that level: `photo_deck_geinou_nude`
+   0.1.4, `photo_deck_gravia` 0.1.4 and `photo_deck_idol_area` 0.1.3, which declare 1.17.0, ran anonymously through install,
+   search, details, chapters and a first-image decode; the earlier 1.16.0 evidence (`jm` 1.9.4, `copy_web_routes` 2.3.2) still
+   applies. The rest is unverified, so this is not a claim of complete 1.17.0 compatibility; an interface the host lacks still
+   fails at the call that needs it, with the source's own error.
 4. Register in `ComicSource.sources[key]`; read `data`; if `init` exists, `await init()`.
 5. After that every feature call has the form `ComicSource.sources[key].<path>(args)`:
    `search.load(keyword, option, page)` / `search.loadNext(keyword, option, next)`,

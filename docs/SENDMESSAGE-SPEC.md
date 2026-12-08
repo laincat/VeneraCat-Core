@@ -195,9 +195,11 @@ Go 版:Core 提供**纯内存位图**(RGBA)和这组操作;图片解码/编码�
 
    这里的「应用版本」由客户端提供(`gohost.Options.AppVersion`、`mobile` 配置的 `appVersion`)。
    `comic/js/source.go` 的 `CoreVersion` 是视频插件 `minCoreVersion` 的门槛,与漫画源的 `minAppVersion` 不是同一件事,当前保持 `1.0.0`。
-   Nekophage、Nekularity 与 nsgo-pilot 现报告 `1.16.0`。已验证范围只有两条:`jm` 1.9.4 与 `copy_web_routes` 2.3.2
-   在固定 `vensrc` 批次 `rolling-a24b26e55b1d1951` 下匿名跑通安装、搜索、详情、章节与首图解码。1.16.0 新增的其余能力未逐一验证,
-   因此这不是完整兼容 1.16.0 的声明;宿主缺少的接口仍在实际调用处失败并给出源自己的错误。
+   Nekophage、Nekularity 与 nsgo-pilot 现报告 `1.17.0`。1.17.0 没有给源新增接口,级别之间的差异见
+   [源 API 级别](SOURCE-API-LEVELS.md)。已验证范围只有三条:声明 `1.17.0` 的 `photo_deck_geinou_nude` 0.1.4、
+   `photo_deck_gravia` 0.1.4 与 `photo_deck_idol_area` 0.1.3 匿名跑通安装、搜索、详情、章节与首图解码;1.16.0 的既有证据
+   (`jm` 1.9.4、`copy_web_routes` 2.3.2)仍适用。其余能力未逐一验证,因此这不是完整兼容 1.17.0 的声明;
+   宿主缺少的接口仍在实际调用处失败并给出源自己的错误。
 4. 注册到 `ComicSource.sources[key]`;读 `data`;若存在 `init` 则 `await init()`。
 5. 之后所有功能调用形如 `ComicSource.sources[key].<path>(args)`:
    `search.load(keyword, option, page)` / `search.loadNext(keyword, option, next)`、
