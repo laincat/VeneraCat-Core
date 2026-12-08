@@ -1,0 +1,45 @@
+# Dependabot: one weekly pass over the Go modules and the Actions this
+# repository uses. Patch and minor bumps are grouped, so a week of updates comes
+# as one PR per ecosystem; a major version is a decision, not a patch, and stays
+# separate. Nothing merges itself — CI is the gate, and a person merges the
+# green PR.
+#
+# Most versions here are pinned to an upstream default-branch head rather than a
+# tag, so a Dependabot PR moving one is worth reading for what it brings, and
+# `go list -m -u` alone cannot be trusted to have found them all: for a module
+# with tags, @latest resolves to the highest tag and hides a pin that sits past
+# it. Two pins are deliberate and get a review of their own: purego stays on an
+# alpha, and the `tool` block's x/mobile version is what builds the xcframework.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      time: "09:00"
+      timezone: Asia/Hong_Kong
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    labels: [dependencies]
+    assignees: [laincat]
+    groups:
+      go-patch-minor:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      time: "09:00"
+      timezone: Asia/Hong_Kong
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    labels: [dependencies]
+    assignees: [laincat]
+    groups:
+      actions-patch-minor:
+        patterns: ["*"]
+        update-types: [minor, patch]
