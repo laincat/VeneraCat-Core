@@ -19,3 +19,8 @@ go test ./...
 
 - [Features, package layout, build checks and version stamping](docs/CORE-GUIDE.en.md)
 - [Specifications and design documents](docs/README.en.md)
+- [Source API levels 1.16.0 → 1.17.0](docs/SOURCE-API-LEVELS.en.md): all three clients report `1.17.0`, and that level adds no source interface
+
+## Dependency maintenance
+
+Dependabot checks the Go modules and Actions weekly, groups patch/minor into one PR, leaves a major version as a decision of its own, and **merges nothing by itself**; configuration is `.github/dependabot.yml`.

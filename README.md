@@ -19,3 +19,8 @@ go test ./...
 
 - [功能、目录、构建检查与版本戳记](docs/CORE-GUIDE.md)
 - [规格与设计文档](docs/README.md)
+- [源 API 级别 1.16.0 → 1.17.0](docs/SOURCE-API-LEVELS.md):三个客户端都报 `1.17.0`,这一级没有给源新增接口
+
+## 依赖维护
+
+Dependabot 每周检查 Go 模块与 Actions,patch/minor 合成一个 PR、major 单独作为一次决定,**不自动合并**,配置见 `.github/dependabot.yml`。
