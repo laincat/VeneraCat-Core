@@ -8,7 +8,7 @@ require (
 	github.com/antchfx/htmlquery v1.3.8-0.20261107161933-2c9352a08e10
 	github.com/antchfx/xpath v1.3.10-0.20261112055513-f4198ffdacf7
 	github.com/ebitengine/purego v0.12.0-alpha.2.0.20261208041630-2b5f3743a7eb
-	golang.org/x/net v0.63.1-0.20261130221642-b0d03812f6bf
+	golang.org/x/net v0.64.0
 	golang.org/x/text v0.44.1-0.20261117190556-9e7a977af666
 	modernc.org/sqlite v1.64.1-0.20261207175558-04bfdfd36adb
 )
@@ -27,7 +27,7 @@ require (
 	golang.org/x/mod v0.43.1-0.20261203225801-dd05bf97a6a5 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.1-0.20261202160119-705e4ffdf943 // indirect
-	golang.org/x/tools v0.53.1-0.20261207032942-ff760d9085cb // indirect
+	golang.org/x/tools v0.53.1-0.20261208214115-d481a7d92bf2 // indirect
 	modernc.org/libc v1.83.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.1 // indirect
