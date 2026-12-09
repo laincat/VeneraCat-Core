@@ -9,7 +9,7 @@
 Core 必须兼容官方的两样东西:
 
 1. **官方备份**(`.venera`):读入、预览、恢复;无法表达的数据原样保留并列出。见 [VENERA-BACKUP.md](VENERA-BACKUP.md)。
-2. **漫画源与漫画订阅**:legacy `ComicSource` 脚本(接口见 [SENDMESSAGE-SPEC.md](SENDMESSAGE-SPEC.md))和订阅索引 `index.json`。索引是一个 JSON 数组,每项为 `{name, key, version, fileName, url, minAppVersion, description}`,与官方 venera-configs 和 laincat/vensrc 一致。
+2. **漫画源与漫画订阅**:legacy `ComicSource` 脚本(接口见 [SENDMESSAGE-SPEC.md](SENDMESSAGE-SPEC.md))和订阅索引 `index.json`。索引是一个 JSON 数组,每项为 `{name, key, version, fileName, url, minAppVersion, description, selfHosted}`,与官方 venera-configs 和 laincat/vensrc 一致。`selfHosted: true` 表示这是用户自托管的源,索引里给的地址只是示例,客户端只把它标出来、由用户手动安装;字段缺失即非自托管。
 
 在此基础上增加:插件化,以及视频源。
 

@@ -2,7 +2,7 @@
 // in the format used by official Venera and community lists such as
 // venera-app/venera-configs and laincat/vensrc: a JSON array of entries
 //
-//	{"name", "key", "version", "fileName", "url"?, "minAppVersion"?, "description"?}
+//	{"name", "key", "version", "fileName", "url"?, "minAppVersion"?, "description"?, "selfHosted"?}
 //
 // The client fetches the index and the scripts; this package only parses,
 // validates and compares.
@@ -29,6 +29,11 @@ type Entry struct {
 	URL           string `json:"url"` // always absolute after Parse
 	MinAppVersion string `json:"minAppVersion,omitempty"`
 	Description   string `json:"description,omitempty"`
+	// SelfHosted marks a source the user runs themselves: the address in the
+	// index is only an example, so the client installs it by hand instead of
+	// offering it as an ordinary entry of the list. Missing means not
+	// self-hosted.
+	SelfHosted bool `json:"selfHosted,omitempty"`
 	// Attribution from optional "author" and "homepage" fields. It is the
 	// fallback for what the script itself declares.
 	Attribution attribution.Info `json:"attribution"`
@@ -83,7 +88,8 @@ func ParseComic(data []byte, indexURL string) (*ComicIndex, error) {
 			continue
 		}
 		e := Entry{Name: field(m, "name"), Key: field(m, "key"), Version: field(m, "version"),
-			FileName: field(m, "fileName"), MinAppVersion: field(m, "minAppVersion"), Description: field(m, "description")}
+			FileName: field(m, "fileName"), MinAppVersion: field(m, "minAppVersion"), Description: field(m, "description"),
+			SelfHosted: selfHosted(m["selfHosted"])}
 		e.Attribution, _ = attribution.Parse(m["author"], m["homepage"])
 		problem := func(reason string) {
 			idx.Problems = append(idx.Problems, Problem{Index: i, Key: e.Key, Reason: reason})
@@ -112,6 +118,19 @@ func ParseComic(data []byte, indexURL string) (*ComicIndex, error) {
 		idx.Entries = append(idx.Entries, e)
 	}
 	return idx, nil
+}
+
+// selfHosted reads the optional hint as a bool, or as the string form hand-edited
+// lists write ("true", in any case). Every other value means false: a bad hint
+// must not drop an entry the rest of which is valid.
+func selfHosted(v any) bool {
+	switch v := v.(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "true")
+	}
+	return false
 }
 
 func field(m map[string]any, k string) string {

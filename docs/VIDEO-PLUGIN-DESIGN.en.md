@@ -9,7 +9,7 @@ Updated 2026-10-30. This document describes the plugin types, how to write video
 Core must be compatible with two things from the official app:
 
 1. **Official backups** (`.venera`): read, preview and restore; data that cannot be represented is kept unchanged and listed. See [VENERA-BACKUP.en.md](VENERA-BACKUP.en.md).
-2. **Comic sources and comic subscriptions**: legacy `ComicSource` scripts (interface in [SENDMESSAGE-SPEC.en.md](SENDMESSAGE-SPEC.en.md)) and the `index.json` subscription index. The index is a JSON array whose entries are `{name, key, version, fileName, url, minAppVersion, description}`, as in the official venera-configs and laincat/vensrc.
+2. **Comic sources and comic subscriptions**: legacy `ComicSource` scripts (interface in [SENDMESSAGE-SPEC.en.md](SENDMESSAGE-SPEC.en.md)) and the `index.json` subscription index. The index is a JSON array whose entries are `{name, key, version, fileName, url, minAppVersion, description, selfHosted}`, as in the official venera-configs and laincat/vensrc. `selfHosted: true` marks a source the user runs themselves: the address in the index is only an example, the client just shows the mark and the user installs it by hand; a missing field means not self-hosted.
 
 On top of that it adds plugins and video sources.
 
