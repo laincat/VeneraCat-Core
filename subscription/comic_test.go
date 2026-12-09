@@ -170,3 +170,60 @@ func TestAttributionInIndexes(t *testing.T) {
 		t.Fatalf("plugin attribution = %+v", p)
 	}
 }
+
+// selfHosted is a hint, not a contract: a hand-written list may write it as a
+// string, and anything that is not true means the entry is an ordinary one.
+func TestParseComicSelfHosted(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string // value as written in the entry, "" for a missing field
+		want bool
+	}{
+		{"bool true", `"selfHosted": true`, true},
+		{"string true", `"selfHosted": "true"`, true},
+		{"string true mixed case", `"selfHosted": " True "`, true},
+		{"bool false", `"selfHosted": false`, false},
+		{"string yes", `"selfHosted": "yes"`, false},
+		{"missing", ``, false},
+	}
+	for _, c := range cases {
+		extra := ""
+		if c.raw != "" {
+			extra = "," + c.raw
+		}
+		doc := `[{"name":"A","key":"a","version":"1","fileName":"a.js"` + extra + `}]`
+		idx, err := ParseComic([]byte(doc), "https://h.test/index.json")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if len(idx.Entries) != 1 || len(idx.Problems) != 0 {
+			t.Fatalf("%s: entries = %+v, problems = %+v", c.name, idx.Entries, idx.Problems)
+		}
+		if got := idx.Entries[0].SelfHosted; got != c.want {
+			t.Errorf("%s: selfHosted = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// An unknown field — a newer list saying something this Core does not know
+// yet — is ignored, never reported as a problem: only selfHosted is read.
+func TestParseComicIgnoresUnknownFields(t *testing.T) {
+	doc := `[
+	  {"name":"A","key":"a","version":"1","fileName":"a.js","selfHosted":true,
+	   "futureField":{"nested":[1,2,3]},"anotherOne":"x"},
+	  {"name":"B","key":"b","version":"2","fileName":"b.js","futureField":null}
+	]`
+	idx, err := ParseComic([]byte(doc), "https://h.test/index.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(idx.Entries) != 2 || len(idx.Problems) != 0 {
+		t.Fatalf("entries = %+v, problems = %+v", idx.Entries, idx.Problems)
+	}
+	if !idx.Entries[0].SelfHosted || idx.Entries[1].SelfHosted {
+		t.Fatalf("selfHosted flags = %+v", idx.Entries)
+	}
+	if idx.Entries[1].Name != "B" || idx.Entries[1].Version != "2" {
+		t.Fatalf("known fields lost: %+v", idx.Entries[1])
+	}
+}
