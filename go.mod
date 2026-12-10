@@ -24,11 +24,11 @@ require (
 	github.com/ncruces/go-strftime v1.2.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	golang.org/x/mobile v0.0.0-20261202152028-1141fba19917 // indirect
-	golang.org/x/mod v0.43.1-0.20261203225801-dd05bf97a6a5 // indirect
+	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/tools v0.53.1-0.20261208214115-d481a7d92bf2 // indirect
-	modernc.org/libc v1.83.0 // indirect
+	golang.org/x/tools v0.54.0 // indirect
+	modernc.org/libc v1.83.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.1 // indirect
 )
