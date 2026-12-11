@@ -19,7 +19,11 @@ go test ./...
 
 - [Features, package layout, build checks and version stamping](docs/CORE-GUIDE.en.md)
 - [Specifications and design documents](docs/README.en.md)
-- [Source API levels 1.16.0 → 1.17.0](docs/SOURCE-API-LEVELS.en.md): all three clients report `1.17.0`, and that level adds no source interface
+- [Source API levels 1.16.0 → 1.17.0](docs/SOURCE-API-LEVELS.en.md): `1.17.0` adds no source interface; refer to each client version and its verification record for the level and tested scope
+
+## Releases
+
+This repository maintains the Go source integrated by the clients; it does not publish a standalone end-user installer. For an app, use [Nekularity Releases](https://github.com/laincat/Nekularity/releases) or [Nekophage Releases](https://github.com/laincat/Nekophage/releases). When integrating, record the Core revision used by the client: the default branch does not necessarily match a shipped build. The CI `apple-build` artifact is retained for seven days and is not a release.
 
 ## Dependency maintenance
 
