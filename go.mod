@@ -14,7 +14,7 @@ require (
 )
 
 require (
-	github.com/MoeForge/moego v0.1.0-alpha.5.0.20261121110745-1efd2e2f1346 // indirect
+	github.com/MoeForge/moego v0.1.0-alpha.6 // indirect
 	github.com/dustin/go-humanize v1.1.1-0.20261211012931-40bf541cde25 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/go-cmp v0.7.1-0.20261113204449-d48f6b5daa4a // indirect
