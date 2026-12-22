@@ -22,8 +22,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # main after v7.0.1
+      - uses: actions/setup-go@41e2045f44d1441a8cb244d4c0502659aa3d7960 # main after v7.1.0
         with:
           go-version: stable
       - name: gofmt
@@ -49,8 +49,8 @@ jobs:
     runs-on: macos-26
     needs: go
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # main after v7.0.1
+      - uses: actions/setup-go@41e2045f44d1441a8cb244d4c0502659aa3d7960 # main after v7.1.0
         with:
           go-version: stable
       - name: Build xcframework and measure
@@ -88,7 +88,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
         shell: bash
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: apple-build

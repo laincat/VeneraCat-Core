@@ -2,8 +2,10 @@ module github.com/laincat/veneracat-core
 
 go 1.27.4
 
+toolchain go1.27.5
+
 require (
-	github.com/MoeForge/moejs v0.2.0-alpha.4
+	github.com/MoeForge/moejs v0.2.0-alpha.6
 	github.com/andybalholm/cascadia v1.3.6-0.20261218040855-0ca8264de173
 	github.com/antchfx/htmlquery v1.4.1-0.20261215161721-0b00e6543281
 	github.com/antchfx/xpath v1.4.2-0.20261218155018-047e74b975fa
@@ -26,8 +28,8 @@ require (
 	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca // indirect
 	golang.org/x/mod v0.44.1-0.20261214181658-f7327ef01283 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.51.1-0.20261210175936-2008ee2ef333 // indirect
-	golang.org/x/tools v0.54.1-0.20261221153611-ab5a9de4030a // indirect
+	golang.org/x/sys v0.51.1-0.20261221221843-213b6d7f53a3 // indirect
+	golang.org/x/tools v0.54.1-0.20261221223437-28ded13a342e // indirect
 	modernc.org/libc v1.83.4-0.20261221121553-b25e2054047c // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.2 // indirect
