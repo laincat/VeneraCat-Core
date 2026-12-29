@@ -372,15 +372,34 @@
         }
         let chapters = Array.isArray(info.chapters) ? info.chapters.slice() : [];
         const totalPages = Number(info.totalPages || 0);
+        let partial = info.partial === true || !Number.isSafeInteger(totalPages) || totalPages < 0;
         if (typeof plugin.parsePage === 'function' && totalPages > 0 && (chapters.length === 0 || totalPages > 1)) {
           const limit = Math.min(totalPages, 50);
+          if (totalPages > limit) partial = true;
           chapters = [];
           for (let p = 1; p <= limit; p++) {
             const pageRes = await plugin.parsePage(String(id), String(p));
             if (pageRes && Array.isArray(pageRes.chapters)) {
+              if (!pageRes.chapters.length || pageRes.partial === true ||
+                  (p === totalPages && (pageRes.hasMore || pageRes.next || pageRes.complete === false))) {
+                partial = true;
+              }
               for (const ch of pageRes.chapters) chapters.push(ch);
+            } else {
+              partial = true;
             }
           }
+        } else if (!Array.isArray(info.chapters) || info.complete === false || info.hasMore || info.next ||
+                   (totalPages > 1 && info.complete !== true && info.totalChapters !== chapters.length)) {
+          partial = true;
+        }
+        // Preserve the existing chapter list for reading. Report any loss
+        // before mapChapters discards missing paths or coerces invalid IDs.
+        const mapped = mapChapters(chapters);
+        if (mapped.length !== chapters.length || chapters.some(c =>
+              !c || !(typeof c.path === 'string' ? c.path.trim() : Number.isSafeInteger(c.path))) ||
+            (info.totalChapters !== undefined && Number(info.totalChapters) !== mapped.length)) {
+          partial = true;
         }
         return {
           id: info.path ? String(info.path) : String(id),
@@ -390,7 +409,8 @@
           summary: info.summary ? String(info.summary).trim() : '',
           status: info.status ? String(info.status).trim() : '',
           tags: normalizeTags(info.genres),
-          chapters: mapChapters(chapters),
+          chapters: mapped,
+          ...(partial ? { partial: true } : {}),
         };
       },
 

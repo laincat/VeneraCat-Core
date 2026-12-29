@@ -43,8 +43,12 @@
   /** The detail page: playback lines, each with episodes. */
   class VideoDetails {
     constructor(fields = {}) {
-      Object.assign(this, pick(fields, ['title', 'cover', 'description', 'tags', 'lines']));
-      if (!Array.isArray(this.lines)) this.lines = [];
+      Object.assign(this, pick(fields, ['title', 'cover', 'description', 'tags', 'lines',
+        'partial', 'complete', 'hasMore', 'next', 'maxPage', 'totalPages', 'total', 'totalEpisodes']));
+      if (!Array.isArray(this.lines)) {
+        this.lines = [];
+        this.partial = true;
+      }
     }
   }
 

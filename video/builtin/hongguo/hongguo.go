@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/laincat/veneracat-core/arrivals"
 	"github.com/laincat/veneracat-core/attribution"
 	"github.com/laincat/veneracat-core/challenge"
 	"github.com/laincat/veneracat-core/host"
@@ -213,6 +214,7 @@ func (p *Provider) Details(ctx context.Context, id string) (*video.Details, erro
 	for i, v := range asList(detail["vid_list"]) {
 		vid := str(v)
 		if !numericID.MatchString(vid) {
+			arrivals.MarkPartial(ctx)
 			continue
 		}
 		episodes = append(episodes, video.Episode{ID: vid, Title: fmt.Sprintf("第%d集", i+1)})

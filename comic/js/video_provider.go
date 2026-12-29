@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/laincat/veneracat-core/arrivals"
 	"github.com/laincat/veneracat-core/video"
 )
 
@@ -190,6 +191,9 @@ func (p *VideoProvider) call(ctx context.Context, out any, path string, args ...
 			return fmt.Errorf("js: %s does not implement %s", p.meta.Key, path)
 		}
 		return err
+	}
+	if path == "video.loadInfo" && len(args) > 0 {
+		arrivals.CheckSource(ctx, raw, true, idText(args[0]))
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()

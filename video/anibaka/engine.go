@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/laincat/veneracat-core/arrivals"
 	"github.com/laincat/veneracat-core/host"
 	"github.com/laincat/veneracat-core/video"
 	"github.com/laincat/veneracat-core/video/hls"
@@ -128,7 +129,7 @@ func (p *Provider) Details(ctx context.Context, id string) (*video.Details, erro
 	cover := resolveMaybeRelative(p.Rule.BaseURL, st.resolveOutputString(out.Cover, "cover"))
 	desc := st.resolveOutputString(out.Description, "description")
 	tags := toStringSlice(st.resolveOutputValue(out.Tags, "tags", false))
-	lines := toVideoLines(st.resolveOutputValue(out.Lines, "lines", true), p.Rule.BaseURL)
+	lines := toVideoLines(ctx, st.resolveOutputValue(out.Lines, "lines", true), p.Rule.BaseURL)
 	if len(lines) == 0 {
 		return nil, fmt.Errorf("anibaka: %s: no playable episodes", p.Rule.Name)
 	}
@@ -1202,7 +1203,7 @@ func toVideoItems(raw any, baseURL string) []video.Item {
 	return out
 }
 
-func toVideoLines(raw any, baseURL string) []video.Line {
+func toVideoLines(ctx context.Context, raw any, baseURL string) []video.Line {
 	list := toAnySlice(raw)
 	if len(list) == 0 {
 		return nil
@@ -1215,6 +1216,7 @@ func toVideoLines(raw any, baseURL string) []video.Line {
 		}
 	}
 	if !isLines {
+		arrivals.MarkPartial(ctx) // The fallback line0 is positional.
 		eps := toVideoEpisodes(list, baseURL)
 		if len(eps) == 0 {
 			return nil
@@ -1227,12 +1229,17 @@ func toVideoLines(raw any, baseURL string) []video.Line {
 		if !ok {
 			continue
 		}
-		eps := toVideoEpisodes(toAnySlice(m["episodes"]), baseURL)
+		rows := toAnySlice(m["episodes"])
+		eps := toVideoEpisodes(rows, baseURL)
+		if len(eps) != len(rows) {
+			arrivals.MarkPartial(ctx)
+		}
 		if len(eps) == 0 {
 			continue
 		}
 		lid := strings.TrimSpace(toString(m["id"]))
 		if lid == "" {
+			arrivals.MarkPartial(ctx)
 			lid = fmt.Sprintf("line%d", len(lines))
 		}
 		name := strings.TrimSpace(toString(firstMapValue(m, "name", "title")))
@@ -1240,6 +1247,9 @@ func toVideoLines(raw any, baseURL string) []video.Line {
 			name = fmt.Sprintf("Line %d", i+1)
 		}
 		lines = append(lines, video.Line{ID: lid, Name: name, Episodes: eps})
+	}
+	if len(lines) != len(list) {
+		arrivals.MarkPartial(ctx)
 	}
 	return lines
 }

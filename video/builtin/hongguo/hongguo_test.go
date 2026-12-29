@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/laincat/veneracat-core/arrivals"
 	"github.com/laincat/veneracat-core/host"
 	"github.com/laincat/veneracat-core/video"
 )
@@ -289,6 +290,22 @@ func TestDetails(t *testing.T) {
 		eps[1] != (video.Episode{ID: "7400000000000000012", Title: "第2集"}) ||
 		eps[2] != (video.Episode{ID: "7400000000000000013", Title: "第4集"}) {
 		t.Fatalf("episodes = %+v", eps)
+	}
+}
+
+func TestDetailObservationSeesDroppedIDs(t *testing.T) {
+	for _, bad := range []bool{true, false} {
+		s := newSite()
+		body := detailJSON
+		if !bad {
+			body = strings.Replace(body, `"abc",`, "", 1)
+		}
+		s.pages[testBase+"/detail?series_id=1"] = html(body)
+		ctx := arrivals.Observe(context.Background())
+		d, err := newProvider(s).Details(ctx, "1")
+		if err != nil || len(d.Lines[0].Episodes) != 3 || arrivals.Partial(ctx) != bad {
+			t.Fatalf("bad=%v detail=%+v err=%v", bad, d, err)
+		}
 	}
 }
 

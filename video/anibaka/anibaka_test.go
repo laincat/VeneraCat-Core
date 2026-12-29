@@ -15,9 +15,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/laincat/veneracat-core/arrivals"
 	"github.com/laincat/veneracat-core/host"
 	"github.com/laincat/veneracat-core/video"
 )
+
+func TestLineObservationBeforeFallback(t *testing.T) {
+	ep := map[string]any{"id": "e"}
+	for _, tc := range []struct {
+		raw     []any
+		partial bool
+	}{
+		{[]any{ep}, true},
+		{[]any{map[string]any{"episodes": []any{ep}}}, true},
+		{[]any{map[string]any{"id": "line0", "episodes": []any{ep}}}, false},
+		{[]any{map[string]any{"id": "main", "episodes": []any{ep, nil}}}, true},
+	} {
+		ctx := arrivals.Observe(context.Background())
+		got := toVideoLines(ctx, tc.raw, "")
+		if len(got) != 1 || len(got[0].Episodes) != 1 || arrivals.Partial(ctx) != tc.partial {
+			t.Fatalf("raw=%v got=%v", tc.raw, got)
+		}
+	}
+}
 
 type fakeTransport struct {
 	handler func(ctx context.Context, req *host.Request) (*host.Response, error)

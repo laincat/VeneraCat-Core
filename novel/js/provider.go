@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/laincat/veneracat-core/arrivals"
 	comicjs "github.com/laincat/veneracat-core/comic/js"
 	"github.com/laincat/veneracat-core/novel"
 )
@@ -220,6 +221,9 @@ func (p *Provider) call(ctx context.Context, dst any, method string, args ...any
 			Method: method,
 			Err:    errors.New("result is null or undefined"),
 		}
+	}
+	if method == "detail" && len(args) > 0 {
+		arrivals.CheckSource(ctx, trimmed, false, idText(args[0]))
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.UseNumber()

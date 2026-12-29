@@ -1408,7 +1408,7 @@ func (c *Core) VideoDetails(callID int64, key, id string) (_ string, err error) 
 	if err != nil {
 		return "", err
 	}
-	return encode(d)
+	return encodeShelfDetail(ctx, d)
 }
 
 // VideoPlay returns video.Play as JSON. When it contains "sniff" the client
@@ -1481,7 +1481,7 @@ func (c *Core) NovelDetail(callID int64, key, id string) (_ string, err error) {
 	if err != nil {
 		return "", err
 	}
-	return encode(detail)
+	return encodeShelfDetail(ctx, detail)
 }
 
 // NovelChapter returns a novel.ChapterContent as JSON with the raw HTML the
