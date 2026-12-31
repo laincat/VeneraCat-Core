@@ -6,13 +6,13 @@
 
 ## 版本与复现命令
 
-- `cheerio`：`197f2e735f5e340973eb6b604a358f15c75cc8b7`，直接打包 `cheerio/slim` 的源码入口，不含 Node 专用 `undici` 网络层。使用该提交的 `package-lock.json`，依赖许可见 [LICENSE-cheerio-deps.txt](LICENSE-cheerio-deps.txt)。
+- `cheerio`：`adaa19bc053d4cf9f50631c2eb4fd8d6063fefc2`，直接打包 `cheerio/slim` 的源码入口，不含 Node 专用 `undici` 网络层。使用该提交的 `package-lock.json`，依赖许可见 [LICENSE-cheerio-deps.txt](LICENSE-cheerio-deps.txt)。
 - `esbuild`：`f6058f8364fe7ab91ca57a83e02577ed74c9cae4`。
-- 制品 SHA-256：`8ee90e61842bbe5933ba6857b2de9e37423f58d82cc9c456098bc0f041f03ca6`。在空目录运行以下命令，将结果与本目录的文件比对：
+- 制品 SHA-256：`9ec08fc5152fa109f8a3180ba7a365c85da452a54625bdb28ae491850e85375e`。在空目录运行以下命令，将结果与本目录的文件比对：
 
 ```sh
 git clone https://github.com/cheeriojs/cheerio.git cheerio
-git -C cheerio checkout --detach 197f2e735f5e340973eb6b604a358f15c75cc8b7
+git -C cheerio checkout --detach adaa19bc053d4cf9f50631c2eb4fd8d6063fefc2
 git clone https://github.com/evanw/esbuild.git esbuild
 git -C esbuild checkout --detach f6058f8364fe7ab91ca57a83e02577ed74c9cae4
 (cd esbuild && GOWORK=off go build -mod=readonly -o ../bundler ./cmd/esbuild)
